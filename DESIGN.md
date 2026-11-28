@@ -315,6 +315,66 @@ with the session's decrypted bearer, exactly like any other `/proxy/*`
 call, and token deltas arrive by subscribing to the Bus relay rather than
 by the BFF holding a provider connection.
 
+#### Agent turn delivery - the `ai` family binding
+
+The table above is the *intended* path; the relay needs three bindings to
+serve it, and each is a distinct decision.
+
+**1. Family mapping.** `event_type_to_stream_family` maps the `{service}`
+segment of an event type to a stream family. `ai` must be in that map, or
+`is_bus_sourced` returns false and the consumer drops `turn:delta` before it
+ever reaches a session. The map is a closed list of known families, and an
+unlisted service is treated as "not Bus-sourced" - a safe default that
+silently strands a new family. Adding a service to the platform therefore
+requires adding its family, and this is the failure that a missing entry
+produces: an event that publishes successfully and is discarded on read.
+
+**2. Run-scoped authorisation.** The consumer's per-user filter keys on a
+`user_id` field in the event. `turn:delta` carries `run_id` and
+`conversation_id` but no `user_id`, and events without a `user_id` claim are
+delivered to every session in the env (that is the documented fallback for
+tenant-wide events). An agent delta is not tenant-wide: it is one user's
+conversation. Delivery therefore resolves the conversation's owner before
+fan-out and drops the frame for any other session.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant BUS as bus stream (family ai)
+    participant C as consumer (group sse-{prefix})
+    participant DB as ai.conversations
+    participant S as SubscriptionState
+    participant B as Browser
+
+    BUS-->>C: sentin8:ai:turn:delta {run_id, conversation_id, delta}
+    C->>C: family = event_type_to_stream_family -> "ai"
+    alt family unmapped (the stranding defect)
+        C->>BUS: ACK (dropped - never reaches a session)
+    else family mapped
+        C->>DB: resolve owner_sub for conversation_id
+        alt caller is the owner, or an env admin
+            C-->>B: SSE data {run_id, iteration, delta, tokens}
+        else other session in the env
+            C->>BUS: ACK (not delivered)
+        end
+    end
+```
+
+**3. Frame shape.** The SSE frame carries `run_id`, `conversation_id`,
+`iteration`, `kind`, the content, and the token counts. `kind` is what lets a
+client distinguish progress from a terminal state: `delta` (an iteration's
+content), `tool_call` (a dispatch began), `approval` (the run paused and
+needs a decision), `closed` (a final stop reason). A client that only renders
+`delta` still works; a client that renders `approval` can surface the human
+gate without polling.
+
+**Why owner resolution belongs here and not in `ai`.** The publisher does not
+know which sessions are listening, and it must not fan out one event per
+subscriber. The consumer already holds the session identity and the pool, so
+the ownership check is one indexed read on a table it is already permitted to
+read - and the alternative (putting `user_id` in the event) would broadcast
+a stable user identifier to every subscriber on the family.
+
 ### Event flow (consume path - the BFF produces no domain events)
 
 ```mermaid
