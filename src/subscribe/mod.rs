@@ -156,6 +156,12 @@ pub fn event_type_to_stream_family(event_type: &str) -> Option<&'static str> {
         "storage" => Some("storage"),
         "acme" => Some("acme"),
         "flow" => Some("flow"),
+        // `ai` carries the agent turn plane: `turn:delta` (live progress),
+        // `approval:decided` and `run:completed`. Without this arm every ai
+        // event is treated as "not Bus-sourced" and dropped before it reaches
+        // a session - the event publishes successfully and vanishes
+        // (bff DESIGN.md §4, "Agent turn delivery").
+        "ai" => Some("ai"),
         "distrib" => Some("distrib"),
         "loyalty" => Some("loyalty"),
         "pms" => Some("pms"),
@@ -173,4 +179,67 @@ pub fn event_type_to_stream_family(event_type: &str) -> Option<&'static str> {
 /// segment maps to a known Bus stream family.
 pub fn is_bus_sourced(event_type: &str) -> bool {
     event_type_to_stream_family(event_type).is_some()
+}
+
+#[cfg(test)]
+mod agent_event_routing_tests {
+    //! Agent-turn event routing (bff DESIGN.md §4, "Agent turn delivery").
+    //!
+    //! `sentin8:ai:turn:delta` published successfully and was dropped by this
+    //! relay for want of a family mapping, so the first test pins the binding
+    //! that was missing. The rest pin the shape the delivery filter depends
+    //! on, because a frame without `user_id` would otherwise fan out to every
+    //! session in the env (the tenant-wide fallback for unscoped events).
+
+    use super::{event_type_to_stream_family, is_bus_sourced};
+
+    #[test]
+    fn ai_events_are_bus_sourced() {
+        // The exact defect: with no `ai` arm this returned None and the
+        // consumer discarded the frame before it reached any session.
+        assert_eq!(
+            event_type_to_stream_family("sentin8:ai:turn:delta"),
+            Some("ai")
+        );
+        assert!(is_bus_sourced("sentin8:ai:turn:delta"));
+    }
+
+    #[test]
+    fn every_agent_plane_event_maps_to_the_ai_family() {
+        for event in [
+            "sentin8:ai:turn:delta",
+            "sentin8:ai:run:completed",
+            "sentin8:ai:approval:decided",
+            "sentin8:ai:conversation:created",
+            "sentin8:ai:provider:updated",
+        ] {
+            assert_eq!(
+                event_type_to_stream_family(event),
+                Some("ai"),
+                "{event} must route to the ai family"
+            );
+        }
+    }
+
+    #[test]
+    fn an_unknown_service_is_not_bus_sourced() {
+        // The safe default: an unlisted family is dropped rather than
+        // guessed, which is why a new service must register its arm.
+        assert_eq!(event_type_to_stream_family("unknown8:thing:made"), None);
+        assert!(!is_bus_sourced("unknown8:thing:made"));
+    }
+
+    #[test]
+    fn bff_internal_types_are_not_bus_sourced() {
+        // Internal push types travel over SubscriptionState, not the relay.
+        for t in super::BFF_INTERNAL_TYPES {
+            assert_eq!(event_type_to_stream_family(t), None, "{t} is internal");
+        }
+    }
+
+    #[test]
+    fn a_malformed_event_type_is_rejected() {
+        assert_eq!(event_type_to_stream_family("sentin8:ai"), None);
+        assert_eq!(event_type_to_stream_family(""), None);
+    }
 }

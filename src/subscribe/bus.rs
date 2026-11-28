@@ -268,6 +268,39 @@ async fn sse_consume_loop(
                                }
                            }
 
+        // Agent-turn events carry the conversation owner in `user_id` so the
+        // existing per-user rule above scopes them. The publisher stamps the
+        // owner (ai DESIGN.md §5): the BFF must NOT resolve it by reading the
+        // ai schema, because that would be a cross-service table read, and the
+        // fallback for a missing `user_id` is tenant-wide delivery - which
+        // would leak one user's conversation to every session in the env.
+        // An event that arrives without the claim is dropped rather than
+        // fanned out: a missing owner is a publisher defect, not permission to
+        // broadcast (bff DESIGN.md §4, "Agent turn delivery").
+                           if event_type.starts_with("sentin8:ai:") {
+                               let is_platform_admin = session
+                                   .scope
+                                   .split_whitespace()
+                                   .any(|s| s == "sentin8:sys:admin");
+                               if !is_platform_admin {
+                                   let target_user = event["user_id"].as_str().unwrap_or("");
+                                   if target_user.is_empty() {
+                                       // Fail closed: no owner stamped means
+                                       // the frame cannot be scoped.
+                                       let _ = client
+                                           .ack(family, consumer_group, &message_id)
+                                           .await;
+                                       continue;
+                                   }
+                                   if target_user != session.user_id {
+                                       let _ = client
+                                           .ack(family, consumer_group, &message_id)
+                                           .await;
+                                       continue;
+                                   }
+                               }
+                           }
+
         // RBAC filter for stat.traffic.snapshot.
                            if event_type == "sentin8:stat:traffic:snapshot" {
                                let snap_org = event["org_id"].as_str().unwrap_or("");

@@ -177,7 +177,8 @@ pub async fn subscribe_push_register(
     headers: HeaderMap,
     Json(req): Json<PushRegisterRequest>,
 ) -> Result<Json<PushRegisterResponse>, StatusCode> {
-    let session_id = crate::session::extract_session_id(&headers).ok_or(StatusCode::UNAUTHORIZED)?;
+    let session_id =
+        crate::session::extract_session_id(&headers).ok_or(StatusCode::UNAUTHORIZED)?;
     let sess = state
         .store
         .get(&session_id)
@@ -210,7 +211,8 @@ pub async fn subscribe_push_delete(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<PushRegisterResponse>, StatusCode> {
-    let session_id = crate::session::extract_session_id(&headers).ok_or(StatusCode::UNAUTHORIZED)?;
+    let session_id =
+        crate::session::extract_session_id(&headers).ok_or(StatusCode::UNAUTHORIZED)?;
     let sess = state
         .store
         .get(&session_id)

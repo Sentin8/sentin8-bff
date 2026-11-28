@@ -330,32 +330,37 @@ requires adding its family, and this is the failure that a missing entry
 produces: an event that publishes successfully and is discarded on read.
 
 **2. Run-scoped authorisation.** The consumer's per-user filter keys on a
-`user_id` field in the event. `turn:delta` carries `run_id` and
-`conversation_id` but no `user_id`, and events without a `user_id` claim are
-delivered to every session in the env (that is the documented fallback for
-tenant-wide events). An agent delta is not tenant-wide: it is one user's
-conversation. Delivery therefore resolves the conversation's owner before
-fan-out and drops the frame for any other session.
+`user_id` field in the event. `turn:delta` therefore carries the
+**conversation owner** in `user_id`, stamped by the publisher, and the existing
+per-user rule scopes it. An event that arrives without the claim is dropped
+rather than fanned out: a missing owner is a publisher defect, not permission
+to broadcast.
+
+The publisher stamps the owner rather than the BFF resolving it. The BFF holds
+no grant on the `ai` schema, and a cross-service table read to answer a relay
+question would violate the owner-first rule (principles §6.6a). The owner is
+also the one fact the producer already holds, so putting it in the envelope is
+both cheaper and correct.
 
 ```mermaid
 sequenceDiagram
     autonumber
     participant BUS as bus stream (family ai)
     participant C as consumer (group sse-{prefix})
-    participant DB as ai.conversations
     participant S as SubscriptionState
     participant B as Browser
 
-    BUS-->>C: sentin8:ai:turn:delta {run_id, conversation_id, delta}
+    BUS-->>C: sentin8:ai:turn:delta {user_id, run_id, conversation_id, delta}
     C->>C: family = event_type_to_stream_family -> "ai"
     alt family unmapped (the stranding defect)
         C->>BUS: ACK (dropped - never reaches a session)
     else family mapped
-        C->>DB: resolve owner_sub for conversation_id
-        alt caller is the owner, or an env admin
-            C-->>B: SSE data {run_id, iteration, delta, tokens}
-        else other session in the env
-            C->>BUS: ACK (not delivered)
+        alt user_id present and == session.user
+            C-->>B: SSE data {run_id, iteration, kind, delta, tokens}
+        else platform admin
+            C-->>B: SSE data (operator cross-tenant view)
+        else user_id missing, or another user's conversation
+            C->>BUS: ACK (not delivered - fail closed)
         end
     end
 ```
