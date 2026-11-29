@@ -1927,6 +1927,29 @@ pub async fn service_action(
     let endpoint: String = action_row.get("endpoint");
     let method: String = action_row.get("method");
 
+    // Expand `{name}` placeholders (the endpoint names route parameters
+    // exactly as the owning service declares them). A template is not a
+    // valid path segment: forwarding it verbatim makes the owner answer
+    // with a route-miss, so the action looks unregistered while sitting
+    // correctly in the registry. The body is where the params ride for
+    // this proxy, so it doubles as the expansion source.
+    let body_params: serde_json::Map<String, serde_json::Value> = if body.is_empty() {
+        serde_json::Map::new()
+    } else {
+        serde_json::from_slice::<serde_json::Value>(&body)
+            .map_err(|e| (StatusCode::BAD_REQUEST, format!("invalid JSON body: {e}")))?
+            .as_object()
+            .cloned()
+            .unwrap_or_default()
+    };
+    let endpoint = sentin8::registration::expand_endpoint(&endpoint, &body_params)
+        .map_err(|missing| {
+            (
+                StatusCode::BAD_REQUEST,
+                format!("action '{action}' needs path parameters: {missing}"),
+            )
+        })?;
+
     // Build the service URL from the platform domain key.
     let cfg = sentin8::config::Sentin8Config::from_env();
     let service_url = format!(
@@ -1949,11 +1972,11 @@ pub async fn service_action(
     let resp = if body.is_empty() {
         req_builder.bearer_auth(&access_token).send().await
     } else {
-        let json_body: serde_json::Value = serde_json::from_slice(&body)
-            .map_err(|e| (StatusCode::BAD_REQUEST, format!("invalid JSON body: {e}")))?;
+        // Already parsed above for path-parameter expansion - reuse it
+        // rather than re-parsing (and re-failing) on the same bytes.
         req_builder
             .bearer_auth(&access_token)
-            .json(&json_body)
+            .json(&serde_json::Value::Object(body_params))
             .send()
             .await
     };
