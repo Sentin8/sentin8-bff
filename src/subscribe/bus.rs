@@ -92,7 +92,13 @@ async fn run_consumer(
 
         let mut families: HashSet<String> = HashSet::new();
         for event_type in sub_set.iter() {
-            if let Some(family) = crate::subscribe::event_type_to_stream_family(event_type) {
+            // Client types arrive in the DOT form (`sentin8:notification
+            // .received`); the bus's families/type space is COLON-form.
+            // Normalize before mapping, or the notification family never
+            // gets subscribed and the CIBA request never reaches the app's
+            // SSE stream.
+            let normalized = crate::subscribe::normalize_event_type(event_type);
+            if let Some(family) = crate::subscribe::event_type_to_stream_family(&normalized) {
                 families.insert(family.to_string());
             }
         }
@@ -106,10 +112,27 @@ async fn run_consumer(
         connected_families = families.clone();
 
         for family in &families {
-            let resp = match client.sse_consume(family, &consumer_group).await {
+            // The notifications family is ENV-SCOPED on the bus
+            // (`bus:{env}:notifications`): post's inbox relay declares the
+            // RECIPIENT's env when it produces, so a consumer without an
+            // env declaration reads the producer's own (system) stream and
+            // never sees app notifications. Declare the SESSION user's env
+            // - the same tenancy the per-user SSE fan-out already enforces.
+            let resp = if family == "notifications" && !session.env_id.is_empty() {
+                match uuid::Uuid::parse_str(&session.env_id) {
+                    Ok(env) => client
+                        .sse_consume_env(family, &consumer_group, Some(env))
+                        .await,
+                    Err(_) => client.sse_consume(family, &consumer_group).await,
+                }
+            } else {
+                client.sse_consume(family, &consumer_group).await
+            };
+            let resp = match resp {
                 Ok(r) => r,
                 Err(e) => {
-                    tracing::warn!(error = %e, family = %family, "bff: bus SSE consume failed");
+                    tracing::warn!(error = %e, family = %family, "bff: bus SSE c
+onsume failed");
                     continue;
                 }
             };
@@ -166,7 +189,9 @@ async fn sse_consume_loop(
                        let current_subs = subscriptions.read().await;
                        let mut current_families = HashSet::new();
                        for event_type in current_subs.iter() {
-                           if let Some(family) = crate::subscribe::event_type_to_stream_family(event_type) {
+                           let normalized =
+                               crate::subscribe::normalize_event_type(event_type);
+                           if let Some(family) = crate::subscribe::event_type_to_stream_family(&normalized) {
                                current_families.insert(family.to_string());
                            }
                        }
@@ -326,7 +351,20 @@ async fn sse_consume_loop(
                                }
                            }
 
-        // Push to the SSE broadcast channel.
+        // Push to the SSE broadcast channel. The frame NAME follows the
+        // client-facing convention (segment separators after the vertical
+        // prefix are DOTS: `sentin8:notification.received`), which is what
+        // every app client (Flutter sse/ws cores, dash bff_ws) switches on;
+        // the bus's internal colon form stays the publisher-side identity.
+        // Emitting the bus form verbatim made the notification frames parse
+        // but never match any case, so inbox pushes never reached the apps.
+                           let client_name = if event_type.starts_with("sentin8:notification:")
+                           {
+                               event_type.replacen("sentin8:notification:", "sentin8:notification.", 1)
+                           } else {
+                               event_type.clone()
+                           };
+                           event["type"] = serde_json::Value::String(client_name.clone());
                            let _ = tx.send(event);
 
         // ACK via HTTP to advance the consumer cursor.

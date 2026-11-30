@@ -103,6 +103,10 @@ pub struct DelegateStartRequest {
     /// Staff-provided reason (audit).
     #[serde(default)]
     pub reason: Option<String>,
+    /// Requested CIBA lifetime in seconds (CIBA `requested_expiry`). Auth
+    /// caps it at its own maximum; the OP's expiry is authoritative.
+    #[serde(default)]
+    pub requested_expiry: Option<u64>,
 }
 
 /// Response from `POST /delegate/start`.
@@ -245,31 +249,35 @@ pub async fn delegate_start(
     // request after verifying the signature. The unsigned form fields stay
     // as belt-and-braces identity carriers only (signed wins per spec).
     let issuer = sentin8_auth_url.trim_end_matches('/');
+    let mut request_claims = vec![
+        ("login_hint".to_string(), serde_json::json!(req.login_hint)),
+        ("scope".to_string(), serde_json::json!(req.scope)),
+        (
+            "binding_message".to_string(),
+            serde_json::json!(req.binding_message),
+        ),
+        ("delivery".to_string(), serde_json::json!(delivery)),
+        (
+            "verification_uri_base".to_string(),
+            serde_json::json!(issuer),
+        ),
+        (
+            "act_sub".to_string(),
+            act_sub.clone().map(serde_json::Value::from).unwrap_or_default(),
+        ),
+        (
+            "act_email".to_string(),
+            act_email
+                .clone()
+                .map(serde_json::Value::from)
+                .unwrap_or_default(),
+        ),
+    ];
+    if let Some(v) = req.requested_expiry {
+        request_claims.push(("requested_expiry".to_string(), serde_json::json!(v)));
+    }
     let request_object = sentin8::auth::fapi::ciba_request_object(
-        &[
-            ("login_hint".to_string(), serde_json::json!(req.login_hint)),
-            ("scope".to_string(), serde_json::json!(req.scope)),
-            (
-                "binding_message".to_string(),
-                serde_json::json!(req.binding_message),
-            ),
-            ("delivery".to_string(), serde_json::json!(delivery)),
-            (
-                "verification_uri_base".to_string(),
-                serde_json::json!(issuer),
-            ),
-            (
-                "act_sub".to_string(),
-                act_sub.clone().map(serde_json::Value::from).unwrap_or_default(),
-            ),
-            (
-                "act_email".to_string(),
-                act_email
-                    .clone()
-                    .map(serde_json::Value::from)
-                    .unwrap_or_default(),
-            ),
-        ],
+        &request_claims,
         &client_id,
         issuer,
         &ciba_client_key_pem(),
@@ -348,11 +356,17 @@ pub async fn delegate_start(
         body["verification_uri_complete"].as_str().map(String::from)
     };
 
-    // Cache the auth_req_id in Valkey keyed by delegation_id so poll can find it.
+    // Cache the auth_req_id in Valkey keyed by delegation_id so poll can find
+    // it. The SESSION outlives the CIBA request by a grace window: the poll
+    // must still be able to translate a LAPSED auth_req_id into a terminal
+    // `expired` status (a key that dies with the request answers a lapsed
+    // delegation with 404 "session not found", which reads as a vanished
+    // flow instead of the expiry the client needs to see).
     let valkey_key = format!("{DELEGATION_AUTHREQ_KEY_PREFIX}{delegation_id}");
+    let session_ttl = expires_in + 300;
     let conn = state.store.valkey_connection();
     let _: () = conn
-        .set_ex(&valkey_key, &auth_req_id, expires_in)
+        .set_ex(&valkey_key, &auth_req_id, session_ttl)
         .await
         .map_err(|e| {
             (
@@ -1042,6 +1056,7 @@ mod tests {
             binding_message: "Test".into(),
             reason: Some("support".into()),
             login_hint: "customer@example.com".into(),
+            requested_expiry: None,
         };
         assert_eq!(req.flow, "ciba");
         assert_eq!(req.login_hint, "customer@example.com");

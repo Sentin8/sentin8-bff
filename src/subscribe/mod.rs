@@ -98,8 +98,27 @@ pub fn is_valid_event_type(event_type: &str) -> bool {
     }
     // Convention: `{vertical}:{service}:{resource}:{operation}`
     // At minimum: `vertical:service:resource`
-    let parts: Vec<&str> = event_type.split(':').collect();
+    //
+    // App clients may ALSO pass the DOT form (`sentin8:notification
+    // .received`), which the browser/Flutter SDKs use for readability; the
+    // bus itself names the four segments with COLONS. Normalize dots to
+    // colons before validating so a dot-form type is not silently dropped
+    // from the subscription set (it made the eBank inbox's live push dead:
+    // the CIBA approval request arrived in Post but no SSE event followed).
+    let normalized = normalize_event_type(event_type);
+    let parts: Vec<&str> = normalized.split(':').collect();
     parts.len() >= 3 && parts.iter().all(|p| !p.is_empty())
+}
+
+/// Normalize a client-facing event type to the bus's colon convention:
+/// every DOT segment separator becomes a colon (`sentin8:notification
+/// .received` → `sentin8:notification:received`). Idempotent on already
+/// colon-form types.
+pub fn normalize_event_type(event_type: &str) -> String {
+    if !event_type.contains('.') {
+        return event_type.to_string();
+    }
+    event_type.replace('.', ":")
 }
 
 /// Check if an event type is page-scoped (supports `resource_id` filtering).

@@ -230,10 +230,18 @@ pub async fn subscribe_handler(
             loop {
                 match rx.recv().await {
                     Ok(event) => {
-                        // Check subscription filter.
+                        // Check subscription filter. The bus frame carries the
+                        // COLON-form type; the client may have subscribed with
+                        // the DOT form - compare normalized on both sides.
                         let event_type = event["type"].as_str().unwrap_or("").to_string();
+                        let normalized_type = crate::subscribe::normalize_event_type(&event_type);
                         let sub_set = sub_state.subscriptions.read().await;
-                        let subscribed = sub_set.contains(&event_type) || sub_set.is_empty();
+                        let subscribed = sub_set.contains(&event_type)
+                            || sub_set.contains(&normalized_type)
+                            || sub_set.iter().any(|s| {
+                                crate::subscribe::normalize_event_type(s) == normalized_type
+                            })
+                            || sub_set.is_empty();
                         drop(sub_set);
                         if !subscribed {
                             continue;
@@ -262,10 +270,23 @@ pub async fn subscribe_handler(
                         let id = sub_state
                             .event_id
                             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+
+                        // The SSE frame NAME must match what app listeners
+                        // registered: `EventSource`/the native parser routes
+                        // on this string, and every client (Flutter web/io
+                        // cores, dash) listens for the DOT-form client name
+                        // (`sentin8:notification.received`). The bus's
+                        // colon form stays only the publisher-side identity;
+                        // naming the frame with it swallowed every
+                        // notification on the wire.
+                        let wire_name = event["type"]
+                            .as_str()
+                            .unwrap_or(&event_type)
+                            .to_string();
                         let data = serde_json::to_string(&event).unwrap_or_default();
                         let sse_event = SseEvent::default()
                             .id(id.to_string())
-                            .event(event_type)
+                            .event(wire_name)
                             .data(data);
                         return Some((Ok(sse_event), rx));
                     }
