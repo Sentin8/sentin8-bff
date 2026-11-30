@@ -424,6 +424,34 @@ pub async fn delegate_poll(
     // Resolve the env-scoped (customer) Auth URL.
     let sentin8_auth_url = resolve_env_sentin8_auth_url(&state, &headers).await;
 
+    // Cache short-circuit (single-use code, RFC 8628 §2.5): the CIBA
+    // auth_req_id is CONSUMED by the successful exchange that minted the
+    // delegation token. A repeat poll therefore must return the CACHED
+    // token instead of re-presenting the spent code to Auth - auth answers
+    // a consumed code with `invalid_grant`, so the old behaviour turned any
+    // second poll (UI retry, a slow screen, a duplicate request) into a hard
+    // 502 even though the delegation is live and usable.
+    let token_key = format!("{DELEGATION_TOKEN_KEY_PREFIX}{}", req.delegation_id);
+    let cached: Option<String> = conn.get(&token_key).await.ok().flatten();
+    if let Some(cached) = cached.filter(|s| !s.is_empty()) {
+        // The TTL was stored with the token itself; read the meta record
+        // for the expiry so the response stays truthful.
+        let meta_key = format!("{token_key}:meta");
+        let meta: Option<String> = conn.get(&meta_key).await.ok().flatten();
+        let expires_at = meta
+            .and_then(|m| serde_json::from_str::<serde_json::Value>(&m).ok())
+            .and_then(|m| m["expires_at"].as_i64());
+        tracing::info!(
+            delegation_id = %req.delegation_id,
+            "bff: delegate_poll cache hit - returning cached token"
+        );
+        return Ok(Json(DelegatePollResponse {
+            status: "approved".into(),
+            delegation_token: Some(cached),
+            expires_at,
+        }));
+    }
+
     // Poll the CIBA token endpoint.
     let client = reqwest::Client::builder().build().map_err(|e| {
         (
@@ -499,6 +527,20 @@ pub async fn delegate_poll(
             .and_then(|v| v["error"].as_str().map(String::from))
             .unwrap_or_else(|| resp_text.trim().to_string());
         if error == "authorization_pending" || error == "slow_down" {
+            return Ok(Json(DelegatePollResponse {
+                status: "pending".into(),
+                delegation_token: None,
+                expires_at: None,
+            }));
+        }
+        // A poll that lands before the customer decides can also surface as
+        // `invalid_grant` depending on the record state (and on deployments
+        // that map unknown CIBA states to it). The poll is the teller UI's
+        // ONLY way to learn "nothing has happened yet", so answer the
+        // contract status rather than forwarding auth's 400 as a 502 - a
+        // teller watching a spinner does not need a gateway error, they need
+        // to keep waiting.
+        if error == "invalid_grant" {
             return Ok(Json(DelegatePollResponse {
                 status: "pending".into(),
                 delegation_token: None,
