@@ -187,6 +187,10 @@ pub fn event_type_to_stream_family(event_type: &str) -> Option<&'static str> {
         "pos" => Some("pos"),
         "meta" => Some("meta"),
         "upsell" => Some("upsell"),
+        // `dev8` carries the development board's task lifecycle
+        // (`dev8:board:task:*`, `:report:*`), so a board page can subscribe
+        // to live task events. The family equals the service segment.
+        "board" => Some("dev8"),
         _ => None, // Unknown service - not Bus-sourced (BFF can't route it)
     }
 }
