@@ -14,7 +14,6 @@ use crate::chat;
 use crate::ciba;
 use crate::config::Bff8Config;
 use crate::subscribe;
-use sentin8::middleware::http_client::Sentin8HttpClient;
 
 use crate::handlers::{self, AppState};
 use crate::proxy::ProxyState;
@@ -122,7 +121,14 @@ pub async fn serve(
         // Shared pooled HTTP client for all proxy forwards (avoids building a
         // fresh reqwest::Client per request, which starves the connection pool
         // and causes intermittent 502s under load).
-        http: Sentin8HttpClient::new(),
+        //
+        // It MUST trust the platform CA: every upstream is
+        // `https://{svc}.{env}.{org}`, a leaf issued by the fleet's own Acme
+        // CA, which reqwest's default (public) roots do not know. A plain
+        // `Sentin8HttpClient::new()` therefore failed the TLS handshake for
+        // EVERY proxied service - bank8, serv8 and email8 alike - and
+        // surfaced only as "error sending request for url (...)" 502s.
+        http: crate::proxy::upstream_http_client(),
     });
 
     let counter = sentin8::middleware::RequestCounter::new();

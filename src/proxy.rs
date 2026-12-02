@@ -48,6 +48,44 @@ impl M2mCredentials {
     }
 }
 
+/// The HTTP client used to forward proxied requests to an upstream service.
+///
+/// Upstreams are `https://{svc}.{env}.{org}` - leaves issued by the fleet's
+/// own Acme CA. reqwest's DEFAULT roots are the public CAs, so a plain client
+/// cannot verify any of them and every forward fails the handshake, which
+/// surfaces only as an opaque "error sending request for url (...)" 502. The
+/// platform CA bundle is the same anchor every other outbound channel in the
+/// fleet uses (`sentin8-tls` / the m2m helper), so proxying and mTLS agree on
+/// what "the platform" means.
+pub fn upstream_http_client() -> Sentin8HttpClient {
+    let ca = sentin8::auth::m2m::platform_ca_path();
+    match reqwest::Certificate::from_pem(&std::fs::read(&ca).unwrap_or_default()) {
+        Ok(cert) => match reqwest::Client::builder()
+            .connect_timeout(std::time::Duration::from_secs(5))
+            .timeout(std::time::Duration::from_secs(30))
+            .user_agent(concat!("sentin8-bff-proxy/", env!("CARGO_PKG_VERSION")))
+            .add_root_certificate(cert)
+            .build()
+        {
+            Ok(client) => Sentin8HttpClient::from_client(client),
+            Err(e) => {
+                tracing::warn!(
+                    error = %e,
+                    "bff: upstream client build failed - falling back to default roots"
+                );
+                Sentin8HttpClient::new()
+            }
+        },
+        Err(e) => {
+            tracing::warn!(
+                error = %e, ca = %ca,
+                "bff: platform CA unreadable - upstream TLS will use default roots"
+            );
+            Sentin8HttpClient::new()
+        }
+    }
+}
+
 pub struct ProxyState {
     pub store: SessionStore,
     pub config: Arc<Bff8Config>,
