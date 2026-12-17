@@ -4031,7 +4031,6 @@ dependencies = [
  "sentin8-outbox",
  "sentin8-registration",
  "sentin8-sdui",
- "sentin8-secrets",
  "sentin8-service-discovery",
  "sentin8-shell",
  "sentin8-shield",
@@ -4383,21 +4382,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "sentin8-secrets"
-version = "1.0.0"
-dependencies = [
- "async-trait",
- "reqwest 0.12.28",
- "sentin8-m2m",
- "sentin8-middleware",
- "serde",
- "serde_json",
- "thiserror 1.0.69",
- "tracing",
- "uuid",
-]
-
-[[package]]
 name = "sentin8-service-discovery"
 version = "1.0.0"
 dependencies = [
@@ -4474,7 +4458,7 @@ dependencies = [
 [[package]]
 name = "sentin8-stat-client"
 version = "1.0.0"
-source = "git+https://github.com/Sentin8/sentin8-stat?tag=stat-sdk-v1.0.1#19577591e1a9d4b696f4ad3d4a25bc11a4d97acb"
+source = "git+https://github.com/Sentin8/sentin8-stat?tag=stat-sdk-v1.0.2#0fc1111ce2031333045529f8fa8b0beb08d79162"
 dependencies = [
  "async-trait",
  "chrono",
@@ -4492,7 +4476,7 @@ dependencies = [
 [[package]]
 name = "sentin8-stat-contracts"
 version = "1.0.0"
-source = "git+https://github.com/Sentin8/sentin8-stat?tag=stat-sdk-v1.0.1#19577591e1a9d4b696f4ad3d4a25bc11a4d97acb"
+source = "git+https://github.com/Sentin8/sentin8-stat?tag=stat-sdk-v1.0.2#0fc1111ce2031333045529f8fa8b0beb08d79162"
 dependencies = [
  "chrono",
  "serde",
@@ -4503,7 +4487,7 @@ dependencies = [
 [[package]]
 name = "sentin8-stat-sdk"
 version = "1.0.0"
-source = "git+https://github.com/Sentin8/sentin8-stat?tag=stat-sdk-v1.0.1#19577591e1a9d4b696f4ad3d4a25bc11a4d97acb"
+source = "git+https://github.com/Sentin8/sentin8-stat?tag=stat-sdk-v1.0.2#0fc1111ce2031333045529f8fa8b0beb08d79162"
 dependencies = [
  "sentin8-stat-client",
  "sentin8-stat-contracts",
