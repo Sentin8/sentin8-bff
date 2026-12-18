@@ -1691,7 +1691,20 @@ async fn native_handoff_response(
     // behind. Deliberately NO session cookie on this path.
     let pkce_clear = "bff-pkce=; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=0";
 
-    let location = format!("com.bank8.ebank:/oauth2redirect?handoff={handoff}");
+    // The custom URI scheme of the native app this instance serves is
+    // deployment data (`SENTIN8_BFF_NATIVE_APP_SCHEME`), never a compiled-in
+    // vertical app id: a BFF that serves no native app refuses the handoff
+    // redirect rather than sending the browser to another product's scheme.
+    let Some(location) = crate::native_session::native_redirect_location(
+        Some(state.config.native_app_scheme.as_str()),
+        &handoff,
+    ) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            "native enrollment is not configured for this instance".to_string(),
+        )
+            .into_response();
+    };
     Response::builder()
         .status(StatusCode::FOUND)
         .header("location", location)

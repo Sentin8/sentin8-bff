@@ -126,7 +126,7 @@ pub async fn serve(
         // `https://{svc}.{env}.{org}`, a leaf issued by the fleet's own Acme
         // CA, which reqwest's default (public) roots do not know. A plain
         // `Sentin8HttpClient::new()` therefore failed the TLS handshake for
-        // EVERY proxied service - bank8, serv8 and email8 alike - and
+        // EVERY proxied service - the platform's own and every vertical's - and
         // surfaced only as "error sending request for url (...)" 502s.
         http: crate::proxy::upstream_http_client(),
     });

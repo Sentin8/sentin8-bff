@@ -142,7 +142,7 @@ pub async fn proxy(
     // Resolve the canonical colon service identity (
     // .md ) - the path segment carries the bare name (`auth`, `ledger`);
     // delegation scope prefixes and audiences need the full identity
-    // (`sentin8:auth`, `bank8:ledger`). URL construction stays on the
+    // (`sentin8:auth`, `example:ledger`). URL construction stays on the
     // registry subdomain (DNS-safe), never the colon identity.
     let service_identity = crate::tenant::resolve_service_identity(&state.pool, &service).await;
     // Reconstruct the rest_path with query string - req.uri.path strips
@@ -687,7 +687,7 @@ async fn resolve_effective_token(
     _tls_env_id: Option<&str>,
 ) -> Result<Option<String>, (axum::http::StatusCode, String)> {
     // `target_service` is the canonical colon identity (`sentin8:auth`,
-    // `bank8:ledger`), resolved from the
+    // `example:ledger`), resolved from the
     // proxy path by `resolve_service_identity`. Normalize any caller input.
     let target_service = &sentin8::config::canonical_service_type(target_service);
     let Some(token) = sess.access_token(key).ok() else {
@@ -811,8 +811,8 @@ async fn resolve_effective_token(
     //
     // The identity's colons are not DNS-safe, so the audience uses the
     // registry subdomain (the DNS label): `sentin8:auth` →
-    // `https://auth.ops.sys.{domain}`, `bank8:ledger` →
-    // `https://bank8-ledger.ops.sys.{domain}`.
+    // `https://auth.ops.sys.{domain}`, `example:ledger` →
+    // `https://example-ledger.ops.sys.{domain}`.
     let cfg = sentin8::config::Sentin8Config::from_env();
     let subdomain = cfg.resolve_subdomain(&state.pool, target_service).await;
     let audience = format!("https://{}.{}", subdomain, state.config.sentin8_domain);
@@ -839,8 +839,8 @@ async fn resolve_effective_token(
     // The colon identity makes the namespace derivable instead of heuristic:
     // platform services (`sentin8:*`) issue scopes without the vertical
     // segment - `sentin8:auth` → `auth:` - and vertical services keep both
-    // segments - `bank8:ledger` → `bank8:ledger:`. Workers resolve to their
-    // base service's namespace (`bank8:payments:worker` → `bank8:payments:`).
+    // segments - `example:ledger` → `example:ledger:`. Workers resolve to their
+    // base service's namespace (`example:payments:worker` → `example:payments:`).
     let scope_prefix = sentin8::config::service_scope_namespace(target_service);
     let requested_scope = sentin8_auth_sdk::extract_scopes_for_service(&sess.scope, &scope_prefix);
 

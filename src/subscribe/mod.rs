@@ -40,7 +40,7 @@ pub use sse::subscribe_handler;
 // ── Convention-driven event validation ────────────────────────────────
 //
 // The BFF does **not** maintain a static allowlist of event types.
-// Any vertical (sentin8, bank8, hotel8, …) can introduce new events without
+// Any vertical (the platform and every domain unit) can introduce new events without
 // registering them here. Validation is **convention-based**:
 //
 // `{vertical}:{service}.{entity}.{operation}`
@@ -124,7 +124,7 @@ pub fn normalize_event_type(event_type: &str) -> String {
 /// Check if an event type is page-scoped (supports `resource_id` filtering).
 ///
 /// Page-scoping is derived from the **resource** segment of the event type
-/// (e.g. `account` in `bank8:ledger:account:updated`), not from a static
+/// (e.g. `account` in `example:ledger:account:updated`), not from a static
 /// allowlist. This lets any vertical add page-scoped entities without
 /// registering them here.
 pub fn is_page_scoped(event_type: &str) -> bool {
@@ -143,7 +143,7 @@ pub fn is_page_scoped(event_type: &str) -> bool {
 /// Map an event type to the Bus stream family.
 ///
 /// The stream family is derived from the `{service}` segment after the
-/// vertical prefix (e.g. `bank8:ledger:account:created` → `ledger`).
+/// vertical prefix (e.g. `example:ledger:account:created` → `ledger`).
 /// BFF-internal types return a scout that the consumer ignores.
 pub fn event_type_to_stream_family(event_type: &str) -> Option<&'static str> {
     // BFF-internal types are not Bus-sourced.
@@ -187,9 +187,10 @@ pub fn event_type_to_stream_family(event_type: &str) -> Option<&'static str> {
         "pos" => Some("pos"),
         "meta" => Some("meta"),
         "upsell" => Some("upsell"),
-        // `dev8` carries the development board's task lifecycle
-        // (`dev8:board:task:*`, `:report:*`), so a board page can subscribe
-        // to live task events. The family equals the service segment.
+        // The development board's task lifecycle (`{vertical}:board:task:*`,
+        // `:report:*`) so a board page can subscribe to live task events. The
+        // producer declares its stream family explicitly; it is not the
+        // service segment.
         "board" => Some("dev8"),
         _ => None, // Unknown service - not Bus-sourced (BFF can't route it)
     }

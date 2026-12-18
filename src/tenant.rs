@@ -252,7 +252,7 @@ pub async fn resolve_org_id_from_env_id(pool: &sqlx::PgPool, env_id: &str) -> Op
 /// 1. `sentin8:{service}` - the platform convention (auth → `sentin8:auth`).
 /// 2. The runtime registry (`sys.vertical_services`) - exact identity
 ///
-/// match or bare-name suffix match (`bank8:ledger` when `ledger` is asked).
+/// match or bare-name suffix match (`example:ledger` when `ledger` is asked).
 ///
 /// Falls back to the legacy dash form (`sentin8-{service}`) when the
 /// registry is unreachable (dev bootstrapping).
@@ -311,7 +311,7 @@ const DOMAIN_CACHE_TTL: Duration = Duration::from_secs(300);
 /// via the `sentin8_sys_environments` join inside `resolve_env_domain_from_db`.
 ///
 /// `service` may be a bare proxy-path name (`auth`, `ledger`) or the full
-/// colon identity (`sentin8:auth`, `bank8:ledger`) - both normalize via
+/// colon identity (`sentin8:auth`, `example:ledger`) - both normalize via
 /// the runtime registry. The colon identity is the canonical form
 /// ; use [`resolve_service_identity`] to
 /// obtain it from a bare name.

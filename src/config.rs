@@ -27,6 +27,13 @@ pub struct Bff8Config {
     pub oauth_client_secret: String,
     /// OAuth redirect URI (the BFF callback URL).
     pub oauth_redirect_uri: String,
+    /// The custom URI scheme of the native app this instance serves, used
+    /// for the post-enrollment handoff redirect
+    /// (`{scheme}:/oauth2redirect?handoff=...`, RFC 8252) - a deployment
+    /// value, never a compiled-in vertical app id. An instance that serves a
+    /// native app declares it; an instance with none leaves it empty and the
+    /// handoff redirect is refused.
+    pub native_app_scheme: String,
     /// Database URL for legacy lookups (being phased out - use Sys HTTP endpoints).
     pub database_url: String,
     /// Sys base URL for tenant resolution HTTP calls.
@@ -96,6 +103,10 @@ impl Bff8Config {
             oauth_client_secret: String::new(),
             oauth_redirect_uri: env::var("SENTIN8_BFF_OAUTH_REDIRECT_URI")
                 .unwrap_or_else(|_| format!("{}/auth/callback", cfg.sentin8_bff_url())),
+            native_app_scheme: env::var("SENTIN8_BFF_NATIVE_APP_SCHEME")
+                .unwrap_or_default()
+                .trim()
+                .to_string(),
             // DBX-CLI-6: BFF connects with its own NOBYPASSRLS role when the
             // per-service DSN is present (search_path = bff, sys, public - it
             // resolves env→org from sys.environments); falls back to the

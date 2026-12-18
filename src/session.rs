@@ -118,8 +118,8 @@ pub fn cookie_domain_for_host(host: &str, fallback: &str) -> String {
 /// else:
 ///
 /// ```text
-/// bff.bank8-eteller.prod.ibank38385734.local.sentin8.dev
-/// → .bank8-eteller.prod.ibank38385734.local.sentin8.dev
+/// bff.example-eteller.prod.ibank38385734.local.sentin8.dev
+/// → .example-eteller.prod.ibank38385734.local.sentin8.dev
 /// bff.dash.ops.sys.local.sentin8.dev
 /// → .dash.ops.sys.local.sentin8.dev
 /// ```

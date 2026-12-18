@@ -29,7 +29,7 @@
 //! Ledger/Payments calls that touch customer data.
 //!
 //! Design: ,
-//! `bank8/design/sentin8-app-eteller-app-technical-design.md` ,
+//! `example/design/sentin8-app-eteller-app-technical-design.md` ,
 
 use axum::{
     extract::State,
@@ -224,7 +224,7 @@ pub async fn delegate_start(
     // client (`oauth_client_id`, public PKCE - same client the instance's
     // other OIDC flows use). The platform delegator client lives in the
     // PLATFORM env only, so authenticating here with it fails the env-scoped
-    // client lookup (RLS) - the actual 401 seen in bank8 e2e.
+    // client lookup (RLS) - the actual 401 seen in example e2e.
     let info = crate::handlers::resolve_app_auth_info(&state, &headers).await;
     // Staff-mode instances register a SEPARATE CIBA client at the CUSTOMER
     // env's auth (the sign-in client lives at the staff auth); CIBA

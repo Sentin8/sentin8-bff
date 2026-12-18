@@ -15,7 +15,7 @@
 //!   app  --POST /auth/native/start-->  BFF   (mints flow_id, stores a device challenge)
 //!   app  --opens authorize_url in the system browser-->  Auth  (unchanged hosted UI)
 //!   Auth --302 /auth/callback?code=-->  BFF   (existing handler, `state=native:<flow>`)
-//!   BFF  --302 com.bank8.ebank:/oauth2redirect?handoff=…-->  browser → app
+//!   BFF  --302 com.example.ebank:/oauth2redirect?handoff=…-->  browser → app
 //!   app  --POST /auth/native/exchange {handoff, proof}-->  BFF
 //!   BFF  --200 {session_token, csrf_token, expires_at}-->  app
 //! ```
@@ -122,6 +122,18 @@ pub fn mint_flow_id() -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// The post-enrollment redirect into the native app, or `None` when this
+/// instance serves no native app.
+///
+/// The scheme is deployment data (`SENTIN8_BFF_NATIVE_APP_SCHEME`) - the
+/// instance's own app scheme, never a compiled-in vertical app id. An
+/// instance that declares none refuses the handoff redirect instead of
+/// sending the browser to another product's scheme.
+pub fn native_redirect_location(scheme: Option<&str>, handoff: &str) -> Option<String> {
+    let scheme = scheme.map(str::trim).filter(|s| !s.is_empty())?;
+    Some(format!("{scheme}:/oauth2redirect?handoff={handoff}"))
+}
+
 /// Read the tenant identity the TLS layer injected for THIS request.
 ///
 /// The flow and the handoff are both bound to it, so a handoff minted on one
@@ -179,6 +191,21 @@ pub fn verify_device_proof(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_handoff_redirect_uses_the_configured_scheme_only() {
+        // The scheme is deployment data: the instance's own app scheme,
+        // never a compiled-in vertical app id.
+        assert_eq!(
+            native_redirect_location(Some("com.example.app"), "abc123"),
+            Some("com.example.app:/oauth2redirect?handoff=abc123".to_string())
+        );
+        // An instance that declares no scheme refuses the redirect rather
+        // than sending the browser to another product's scheme.
+        assert_eq!(native_redirect_location(None, "abc123"), None);
+        assert_eq!(native_redirect_location(Some(""), "abc123"), None);
+        assert_eq!(native_redirect_location(Some("   "), "abc123"), None);
+    }
 
     #[test]
     fn native_state_round_trips() {

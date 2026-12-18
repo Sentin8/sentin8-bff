@@ -274,8 +274,8 @@ async fn sse_consume_loop(
         // identity claim reaches ONLY the session user -
         // unless the caller is a platform admin (cross-tenant
         // operator view). This is what lets per-user vertical
-        // events (`email8:push:state:changed`,
-        // `email8:mail:share:granted`, …) fan out to the
+        // events (`example:push:state:changed`,
+        // `example:mail:share:granted`, …) fan out to the
         // owning session without the vertical running its own
         // SSE fan-out. Events without a `user_id` claim fall
         // back to the existing tenant/RBAC isolation.
