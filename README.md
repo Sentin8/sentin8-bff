@@ -5,6 +5,9 @@
 
 ## 1. Summary
 
+BFF proxies the same Sentin8:Command APIs used by the CLI to browser clients,
+including Command-owned SDUI. It holds OAuth credentials but owns no conversation, plan, approval, or run state.
+
 Sentin8:BFF is the platform's backend-for-frontend and delegation
 gateway. All client-to-backend traffic (web SPA, mobile) flows through
 it: the BFF authenticates users, holds OAuth tokens server-side in an

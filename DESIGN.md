@@ -2,6 +2,10 @@
 
 ## 1. Scope & Context
 
+`/proxy/command/v1/...` uses the standard runtime service resolver, app service
+whitelist, scope delegation, and tenant headers. BFF does not create a
+command-center-specific trust path or keep local command state.
+
 Sentin8:BFF is the **Delegation Gateway and token guardian**: the single
 backend-for-frontend through which every browser app reaches platform
 services. It owns the web session lifecycle (encrypted server-side token

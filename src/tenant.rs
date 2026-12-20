@@ -497,6 +497,7 @@ mod tests {
         // Empty whitelist → allow all non-platform services.
         assert!(is_service_allowed(&whitelist, "ledger"));
         assert!(is_service_allowed(&whitelist, "fdx"));
+        assert!(is_service_allowed(&whitelist, "command"));
         assert!(!is_service_allowed(&whitelist, "auth"));
         assert!(!is_service_allowed(&whitelist, "app"));
         assert!(!is_service_allowed(&whitelist, "sys"));
