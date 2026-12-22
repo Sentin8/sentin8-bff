@@ -125,13 +125,30 @@ pub fn mint_flow_id() -> String {
 /// The post-enrollment redirect into the native app, or `None` when this
 /// instance serves no native app.
 ///
-/// The scheme is deployment data (`SENTIN8_BFF_NATIVE_APP_SCHEME`) - the
-/// instance's own app scheme, never a compiled-in vertical app id. An
-/// instance that declares none refuses the handoff redirect instead of
-/// sending the browser to another product's scheme.
+/// The scheme is the INSTANCE's declared app scheme (`sys.app_instances.
+/// native_app_scheme`, declared on the app's listing), never a compiled-in
+/// vertical app id. An instance that declares none refuses the handoff
+/// redirect instead of sending the browser to another product's scheme.
 pub fn native_redirect_location(scheme: Option<&str>, handoff: &str) -> Option<String> {
     let scheme = scheme.map(str::trim).filter(|s| !s.is_empty())?;
     Some(format!("{scheme}:/oauth2redirect?handoff={handoff}"))
+}
+
+/// The scheme a handoff redirect must name: the INSTANCE's declared scheme
+/// when it has one, else the process-wide fallback.
+///
+/// One BFF process fronts every app instance, and two products fronted by
+/// the same process have different schemes. A process-wide value is
+/// therefore only a fallback for a surface that declares no instance scheme
+/// (the platform plane); an instance that declares one ALWAYS wins, or the
+/// same collision returns. `None` means no native client is served - the
+/// caller refuses the redirect rather than guessing.
+pub fn handoff_scheme(instance: Option<&str>, fallback: &str) -> Option<String> {
+    let pick = instance
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| Some(fallback.trim()).filter(|s| !s.is_empty()))?;
+    Some(pick.to_string())
 }
 
 /// Read the tenant identity the TLS layer injected for THIS request.
@@ -205,6 +222,39 @@ mod tests {
         assert_eq!(native_redirect_location(None, "abc123"), None);
         assert_eq!(native_redirect_location(Some(""), "abc123"), None);
         assert_eq!(native_redirect_location(Some("   "), "abc123"), None);
+    }
+
+    #[test]
+    fn the_instance_scheme_beats_the_process_fallback() {
+        // One BFF process fronts instances whose apps have different
+        // schemes: an instance that declares one ALWAYS wins, or the same
+        // collision returns (a Loon8 handoff opening the host bank's app).
+        assert_eq!(
+            handoff_scheme(Some("dev.loon8.app"), "com.bank8.ebank").as_deref(),
+            Some("dev.loon8.app")
+        );
+        assert_eq!(
+            handoff_scheme(Some("com.bank8.ebank"), "dev.loon8.app").as_deref(),
+            Some("com.bank8.ebank")
+        );
+    }
+
+    #[test]
+    fn the_process_fallback_serves_an_instance_with_no_scheme() {
+        // The env value is only a fallback for an instance that declares
+        // none; an empty declaration (or whitespace) falls through.
+        assert_eq!(
+            handoff_scheme(None, "dev.loon8.app").as_deref(),
+            Some("dev.loon8.app")
+        );
+        assert_eq!(
+            handoff_scheme(Some("   "), "dev.loon8.app").as_deref(),
+            Some("dev.loon8.app")
+        );
+        // No declaration and no fallback: no native client served, so the
+        // caller refuses the redirect rather than guessing.
+        assert_eq!(handoff_scheme(None, ""), None);
+        assert_eq!(handoff_scheme(Some(""), ""), None);
     }
 
     #[test]

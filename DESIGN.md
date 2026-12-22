@@ -237,6 +237,15 @@ erDiagram
   CIBA backchannel (app-instance client, public PKCE). `env_id` scopes the
   row; the proxy's per-app scope/service whitelists live on
   `sys.app_instances` and are read context-first.
+- **The native handoff scheme is the instance's.** One BFF process fronts
+  every app instance, and the deep-link scheme belongs to the app the device
+  is (`dev.loon8.app`, `com.bank8.ebank`). `sys.app_instances.
+  native_app_scheme` carries the instance's scheme (copied from the app's
+  listing at install and reconcile); the callback reads it for the flow's
+  instance and redirects to `{scheme}:/oauth2redirect`. The process-wide
+  `SENTIN8_BFF_NATIVE_APP_SCHEME` is a fallback only for a surface that
+  declares no instance scheme, never an override - an instance scheme always
+  wins, or one product's handoff would open another product's app.
 - **Valkey keys** (not tables, but part of the durable model):
   `bff:session:{session_id}` (session JSON, TTL = idle TTL),
   `bff:delegated:{session_id}:{env_id}:{service}` (RFC 8693 token cache,

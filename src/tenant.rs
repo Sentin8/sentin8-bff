@@ -189,6 +189,42 @@ async fn load_app_whitelist(
     }
 }
 
+/// Load the native app scheme declared for an app INSTANCE.
+///
+/// `sys.app_instances.native_app_scheme` is copied from the app's listing at
+/// install (empty = the app ships no native client). The BFF reads it per
+/// request so one process can front instances whose apps have different
+/// schemes: the handoff redirect must name the scheme of the app the device
+/// is. A process-wide env value cannot express that.
+///
+/// Context-first read: the tenant context is transaction-local, so the
+/// context-set and the SELECT share one explicit transaction. `env_id` is
+/// the instance's env from the flow record (the request's own TLS context on
+/// this callback path is the same env).
+pub async fn instance_native_scheme(
+    pool: &sqlx::PgPool,
+    env_id: &str,
+    app_id: Uuid,
+) -> Option<String> {
+    let env = Uuid::parse_str(env_id).ok()?;
+    let mut tx = pool.begin().await.ok()?;
+    let _ = sqlx::query("SELECT sentin8_set_tenant_context($1, '', '', '', false, false)")
+        .bind(env)
+        .execute(&mut *tx)
+        .await;
+    let scheme: Option<String> = sqlx::query_scalar(
+        "SELECT NULLIF(trim(native_app_scheme), '') FROM sys.app_instances WHERE id = $1",
+    )
+    .bind(app_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .ok()
+    .flatten()
+    .flatten();
+    tx.rollback().await.ok()?;
+    scheme
+}
+
 /// Check if a service is allowed for the app.
 pub fn is_service_allowed(whitelist: &AppScopeWhitelist, service: &str) -> bool {
     if whitelist.allowed_services.is_empty() {
@@ -473,8 +509,10 @@ mod tests {
     #[test]
     fn tenant_context_platform_bff() {
         let headers = HeaderMap::new();
-        let ctx =
-            TenantContext::from_headers(&headers, "sentin8-bff.sentin8-dash.ops.sys.local.sentin8.dev");
+        let ctx = TenantContext::from_headers(
+            &headers,
+            "sentin8-bff.sentin8-dash.ops.sys.local.sentin8.dev",
+        );
         assert!(!ctx.from_tls);
         assert!(!ctx.is_app_bff);
     }

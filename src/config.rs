@@ -103,6 +103,11 @@ impl Bff8Config {
             oauth_client_secret: String::new(),
             oauth_redirect_uri: env::var("SENTIN8_BFF_OAUTH_REDIRECT_URI")
                 .unwrap_or_else(|_| format!("{}/auth/callback", cfg.sentin8_bff_url())),
+            // Fallback only: the native handoff scheme is the INSTANCE's
+            // (`sys.app_instances.native_app_scheme`, declared on the app's
+            // listing). One BFF process fronts instances whose apps have
+            // different schemes, so this process-wide value is used only for
+            // a surface that declares none, never as an override.
             native_app_scheme: env::var("SENTIN8_BFF_NATIVE_APP_SCHEME")
                 .unwrap_or_default()
                 .trim()

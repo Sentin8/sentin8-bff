@@ -1691,14 +1691,26 @@ async fn native_handoff_response(
     // behind. Deliberately NO session cookie on this path.
     let pkce_clear = "bff-pkce=; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=0";
 
-    // The custom URI scheme of the native app this instance serves is
-    // deployment data (`SENTIN8_BFF_NATIVE_APP_SCHEME`), never a compiled-in
-    // vertical app id: a BFF that serves no native app refuses the handoff
-    // redirect rather than sending the browser to another product's scheme.
-    let Some(location) = crate::native_session::native_redirect_location(
-        Some(state.config.native_app_scheme.as_str()),
-        &handoff,
-    ) else {
+    // The custom URI scheme of the native app THIS INSTANCE serves: declared
+    // on the app's listing and stored on the instance (`native_app_scheme`),
+    // never a compiled-in vertical app id and never the process-wide env
+    // value while the instance declares one - one BFF process fronts many
+    // instances whose apps have different schemes. The env value is only the
+    // fallback for an instance that declares none. An instance that serves
+    // no native app refuses the handoff redirect rather than sending the
+    // browser to another product's scheme.
+    let instance_id = uuid::Uuid::parse_str(&flow.app_id).ok();
+    let instance_scheme = match instance_id {
+        Some(id) => crate::tenant::instance_native_scheme(&state.pool, &flow.env_id, id).await,
+        None => None,
+    };
+    let scheme = crate::native_session::handoff_scheme(
+        instance_scheme.as_deref(),
+        &state.config.native_app_scheme,
+    );
+    let Some(location) =
+        crate::native_session::native_redirect_location(scheme.as_deref(), &handoff)
+    else {
         return (
             StatusCode::BAD_REQUEST,
             "native enrollment is not configured for this instance".to_string(),
