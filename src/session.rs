@@ -192,6 +192,20 @@ pub struct Session {
     /// sessions). Used to correlate a session with its push registration.
     #[serde(default)]
     pub device_id: String,
+
+    /// The OAuth client_id that MINTED this session's tokens (the app
+    /// instance's DCR-registered client, e.g. the teller's
+    /// `ff2bbcce…`), recorded at callback time.
+    ///
+    /// Refresh must present the SAME client_id: a token issued to an
+    /// app-instance client cannot be refreshed as the platform `dash` client,
+    /// and Auth answers `invalid_client` (no active row for `dash`) so an
+    /// expired access token could never refresh and the console lost the
+    /// user's name/groups (the userinfo enrichment). Empty on sessions
+    /// created before this field existed; callers fall back to the configured
+    /// platform client.
+    #[serde(default)]
+    pub client_id: String,
 }
 
 impl Session {
@@ -214,6 +228,7 @@ impl Session {
             issuer: String::new(),
             transport: String::new(),
             device_id: String::new(),
+            client_id: String::new(),
         }
     }
 

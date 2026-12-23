@@ -760,18 +760,30 @@ fn identity_client(auth_base_url: &str) -> reqwest::Client {
         .unwrap_or_else(reqwest::Client::new)
 }
 
-async fn auth_userinfo(state: &AppState, user_token: &str) -> Result<serde_json::Value, String> {
-    let url = format!(
-        "{}/oauth/userinfo",
+async fn auth_userinfo(
+    state: &AppState,
+    user_token: &str,
+    issuer: &str,
+) -> Result<serde_json::Value, String> {
+    // Resolve the authority from the SESSION's recorded issuer, falling back
+    // to the configured platform auth for sessions created before the field
+    // existed. A tenant instance's users authenticate at `auth.{env}.{org}`
+    // (e.g. the staff realm auth.demo-staff.loon8.com), and a userinfo call
+    // against the platform auth answers 401 - the enrichment then degraded to
+    // bare session metadata and the console showed an empty user name.
+    let base = if issuer.is_empty() {
         state.config.sentin8_auth_base_url.trim_end_matches('/')
-    );
+    } else {
+        issuer.trim_end_matches('/')
+    };
+    let url = format!("{base}/oauth/userinfo");
     // DPoPRS-1: the BFF presents its OWN `-tls` workload certificate on
     // the identity call - auth's userinfo gate admits a CA-verified
     // platform-workload caller as the sender-constraint carrier for the
     // forwarded DPoP-bound user token (RFC 8705 §3). The enriched call
     // degrades harmlessly without the cert (bearer-only → 401 → bare
     // session metadata) but the cert channel restores groups/profile.
-    let client = identity_client(state.config.sentin8_auth_base_url.as_str());
+    let client = identity_client(base);
     let resp = client
         .get(&url)
         .bearer_auth(user_token)
@@ -1341,6 +1353,10 @@ pub async fn auth_callback(
     // authority: a tenant-issuer session refreshed against the platform issuer
     // fails, and the user is forced to sign in again.
     sess.issuer = sentin8_auth_base_url.clone();
+    // Record the OAuth client that minted these tokens: refresh must present
+    // the SAME client_id (an app-instance client cannot refresh as the
+    // platform `dash` client - Auth answers `invalid_client`).
+    sess.client_id = oauth_client_id.clone();
     sess.transport = "cookie".into();
 
     if let Err(e) = sess.set_access_token(&token_data.access_token, &key) {
@@ -1839,7 +1855,13 @@ pub async fn auth_session(
                 .ok()
                 .filter(|t| !t.is_empty())
             {
-                Some(token) => match auth_userinfo(&state, &token).await {
+                Some(token) => {
+                    let issuer = if s.issuer.is_empty() {
+                        state.config.sentin8_auth_base_url.as_str()
+                    } else {
+                        s.issuer.as_str()
+                    };
+                    match auth_userinfo(&state, &token, issuer).await {
                     Ok(info) => (
                         info.get("email")
                             .and_then(|v| v.as_str())
@@ -1863,7 +1885,8 @@ pub async fn auth_session(
                         tracing::warn!(error = %e, "bff: /auth/session userinfo unavailable - degrading to bare session metadata");
                         (None, None, None, vec![])
                     }
-                },
+                    }
+                }
                 None => {
                     tracing::warn!("bff: /auth/session has no access token - degrading to bare session metadata");
                     (None, None, None, vec![])
@@ -2194,9 +2217,19 @@ pub async fn auth_refresh(
     // same Auth the callback used, and the platform issuer verifies its own
     // tokens' signatures for grant replay - for tenant issuers the browser
     // re-authenticates on expiry instead).
+    let refresh_issuer = if session.issuer.is_empty() {
+        state.config.sentin8_auth_base_url.clone()
+    } else {
+        session.issuer.clone()
+    };
+    let refresh_client = if session.client_id.is_empty() {
+        state.config.oauth_client_id.clone()
+    } else {
+        session.client_id.clone()
+    };
     let fapi_opts = sentin8::auth::fapi::ClientOptions::builder()
-        .issuer_url(state.config.sentin8_auth_base_url.clone())
-        .client_id(state.config.oauth_client_id.clone())
+        .issuer_url(refresh_issuer)
+        .client_id(refresh_client)
         .redirect_uri(state.config.oauth_redirect_uri.clone())
         .dpop_key(dpop_key_pem(), "ES256")
         .build()

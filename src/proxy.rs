@@ -537,6 +537,21 @@ fn session_refresh_issuer<'a>(sess: &'a session::Session, platform: &'a str) -> 
     }
 }
 
+/// Which OAuth client should refresh this session's tokens?
+///
+/// The client that MINTED the tokens (the app-instance DCR client recorded at
+/// callback time). Refreshing with the platform `dash` client fails with
+/// `invalid_client` in a tenant auth (no `dash` row), so an expired access
+/// token could never refresh. Falls back to the configured client for
+/// sessions created before the field existed.
+fn session_refresh_client<'a>(sess: &'a session::Session, platform: &'a str) -> &'a str {
+    if sess.client_id.is_empty() {
+        platform
+    } else {
+        sess.client_id.as_str()
+    }
+}
+
 async fn refresh_access_token(
     sentin8_auth_base_url: &str,
     refresh_token: &str,
@@ -625,7 +640,7 @@ async fn refresh_session_token(state: &ProxyState, sess: &session::Session) {
     match refresh_access_token(
         session_refresh_issuer(sess, &state.config.sentin8_auth_base_url),
         &refresh,
-        &state.config.oauth_client_id,
+        session_refresh_client(sess, &state.config.oauth_client_id),
     )
     .await
     {
@@ -732,7 +747,7 @@ async fn resolve_effective_token(
                 if let Ok(new_token) = refresh_access_token(
                     session_refresh_issuer(sess, &state.config.sentin8_auth_base_url),
                     &refresh,
-                    &state.config.oauth_client_id,
+                    session_refresh_client(sess, &state.config.oauth_client_id),
                 )
                 .await
                 {
@@ -1035,4 +1050,46 @@ async fn set_cached_delegated_token(
         .await
         .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+#[cfg(test)]
+mod refresh_authority_tests {
+    use super::{session_refresh_client, session_refresh_issuer};
+    use crate::session::Session;
+
+    /// A tenant session must refresh against the authority and client that
+    /// minted it.
+    ///
+    /// Regression: the refresh used the configured platform issuer + the
+    /// platform `dash` client. For an app-instance session minted at
+    /// `auth.demo-staff.*` by the instance's DCR client, Auth answered
+    /// `invalid_client` (no `dash` row in the tenant auth), so an expired
+    /// access token could never refresh - and `/auth/session` then lost the
+    /// user name/groups because the userinfo call with the expired token
+    /// returned 401.
+    #[test]
+    fn refresh_uses_the_sessions_own_issuer_and_client() {
+        let mut sess = Session::new("u".into(), "o".into(), "e".into());
+        sess.issuer = "https://auth.demo-staff.loon8.com".into();
+        sess.client_id = "ff2bbcce1277439b84ebb9f7961e7789".into();
+
+        assert_eq!(
+            session_refresh_issuer(&sess, "https://auth.ops.sys.local.sentin8.dev"),
+            "https://auth.demo-staff.loon8.com"
+        );
+        assert_eq!(
+            session_refresh_client(&sess, "dash"),
+            "ff2bbcce1277439b84ebb9f7961e7789"
+        );
+    }
+
+    #[test]
+    fn an_old_session_falls_back_to_the_configured_platform_values() {
+        let sess = Session::new("u".into(), "o".into(), "e".into());
+        assert_eq!(
+            session_refresh_issuer(&sess, "https://auth.ops.sys.local.sentin8.dev"),
+            "https://auth.ops.sys.local.sentin8.dev"
+        );
+        assert_eq!(session_refresh_client(&sess, "dash"), "dash");
+    }
 }
