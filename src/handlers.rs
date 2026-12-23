@@ -36,6 +36,28 @@ pub struct AppState {
 
 // ── Auth login ──────────────────────────────────────────────────────────
 
+/// Lifetime of the `bff-pkce` verifier cookie, in seconds.
+///
+/// Auth's own authorize-flow records live 600 s each: the PAR `request_uri`
+/// (RFC 9126), the identify continuation token, and the issued code. A user
+/// who pauses on the hosted sign-in page (an identify step, a password re-type,
+/// a second tab) can therefore legitimately reach the callback more than
+/// 5 minutes after `/auth/login`; at `Max-Age=300` the cookie was already gone,
+/// the callback logged `no PKCE verifier cookie found`, sent an empty verifier
+/// to `/oauth/token`, and Auth answered 400 `invalid_grant: PKCE verification
+/// failed` (the browser saw a 502 from `/auth/callback`). 1200 s covers the
+/// worst case: a PAR that expired right after the code was issued, plus the
+/// code's own 600 s window before the exchange.
+const PKCE_COOKIE_TTL_SECS: u64 = 1200;
+
+/// Build the `bff-pkce` `Set-Cookie` value for a verifier and cookie domain.
+fn pkce_cookie_header(pkce_domain: &str, verifier: &str) -> String {
+    format!(
+        "bff-pkce={verifier}; Path=/; Domain=.{pkce_domain}; HttpOnly; Secure; \
+         SameSite=None; Max-Age={PKCE_COOKIE_TTL_SECS}"
+    )
+}
+
 /// `GET /auth/login` - redirect to Auth `/oauth/authorize` with PKCE.
 ///
 ///: Initiates the OAuth code flow.
@@ -157,10 +179,7 @@ pub async fn auth_login(
     } else {
         state.config.sentin8_domain.clone()
     };
-    let pkce_cookie = format!(
-        "bff-pkce={}; Path=/; Domain=.{pkce_domain}; HttpOnly; Secure; SameSite=None; Max-Age=300",
-        verifier
-    );
+    let pkce_cookie = pkce_cookie_header(&pkce_domain, &verifier);
 
     //use the fapiclient SDK for OIDC discovery-driven
     // authorize URL construction. This reads endpoint URLs from the Auth OIDC
@@ -332,10 +351,7 @@ pub async fn auth_sign_up(
     } else {
         state.config.sentin8_domain.clone()
     };
-    let pkce_cookie = format!(
-        "bff-pkce={}; Path=/; Domain=.{pkce_domain}; HttpOnly; Secure; SameSite=None; Max-Age=300",
-        verifier
-    );
+    let pkce_cookie = pkce_cookie_header(&pkce_domain, &verifier);
 
     let fapi_builder = sentin8::auth::fapi::Client::builder()
         .issuer_url(sentin8_auth_base_url.clone())
@@ -2409,4 +2425,42 @@ async fn decode_token_claims(token: &str, pool: &sqlx::PgPool) -> Option<(String
         .map(|id: uuid::Uuid| id.to_string())
         .unwrap_or_else(|| SYSTEM_ORG_ID.to_string());
     Some((sub, org_id, env_id))
+}
+
+#[cfg(test)]
+mod pkce_cookie_tests {
+    use super::{pkce_cookie_header, PKCE_COOKIE_TTL_SECS};
+
+    /// The verifier cookie must outlive the whole authorize round trip.
+    ///
+    /// Auth's PAR `request_uri`, the identify continuation token, and the
+    /// issued code all live 600 s each. A user who pauses on the hosted
+    /// sign-in page can reach `/auth/callback` more than 5 minutes after
+    /// `/auth/login`; at the old `Max-Age=300` the cookie was already gone,
+    /// the callback sent an empty verifier and Auth answered 400
+    /// `PKCE verification failed`.
+    #[test]
+    fn verifier_cookie_lives_at_least_as_long_as_the_auth_flow_records() {
+        assert!(
+            PKCE_COOKIE_TTL_SECS >= 1200,
+            "PKCE cookie TTL {PKCE_COOKIE_TTL_SECS}s must cover the 600s PAR \
+             record plus the 600s code window"
+        );
+    }
+
+    #[test]
+    fn cookie_header_carries_domain_attributes_and_the_ttl() {
+        let header = pkce_cookie_header("app.demo.loon8.com", "verifier-123");
+        assert!(header.starts_with("bff-pkce=verifier-123;"), "{header}");
+        assert!(header.contains("Path=/;"), "{header}");
+        assert!(header.contains("Domain=.app.demo.loon8.com;"), "{header}");
+        assert!(header.contains("HttpOnly;"), "{header}");
+        assert!(header.contains("Secure;"), "{header}");
+        assert!(header.contains("SameSite=None;"), "{header}");
+        assert!(
+            header.contains(&format!("Max-Age={PKCE_COOKIE_TTL_SECS}")),
+            "{header}"
+        );
+        assert!(!header.contains("Max-Age=300"), "{header}");
+    }
 }

@@ -175,7 +175,7 @@ sequenceDiagram
 
     B->>F: GET /auth/login (app instance from TLS headers)
     F->>F: resolve app instance + auth domain + DCR client
-    F-->>B: 302 authorize + PKCE cookie (Max-Age 300)
+    F-->>B: 302 authorize + PKCE cookie (Max-Age 1200)
     B->>A: authorize (user signs in / MFA)
     A-->>B: 302 callback?code
     B->>C: GET /auth/callback
@@ -271,7 +271,7 @@ stateDiagram-v2
 
 | Endpoint | Gate | Notes |
 |---|---|---|
-| `GET /auth/login`, `GET /auth/sign-up` | none | Redirect to env-scoped Auth authorize, PKCE verifier cookie. |
+| `GET /auth/login`, `GET /auth/sign-up` | none | Redirect to env-scoped Auth authorize, PKCE verifier cookie. The `bff-pkce` cookie carries `Max-Age=1200` (`PKCE_COOKIE_TTL_SECS`): Auth's PAR `request_uri`, identify continuation token and issued code each live 600 s, so a user who pauses on the hosted sign-in page can still reach the callback with the verifier intact (a 300 s cookie expired first, the callback sent an empty verifier and Auth answered 400 `invalid_grant: PKCE verification failed`). |
 | `GET /auth/callback` | code exchange | D4 fail-closed claims decode, D3 auth-env match, F-A app-group gate. |
 | `GET /v1/health`, `GET /readiness`, `GET /metrics` | none | Liveness (build hash), Valkey ping, static gauges. |
 
