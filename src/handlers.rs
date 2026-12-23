@@ -2106,23 +2106,40 @@ fn urlencoding(s: &str) -> String {
 ///
 ///
 pub async fn auth_sign_out(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    // The Auth that minted this session: its recorded issuer (a tenant
+    // `auth.{env-domain}` for an app instance, the platform Auth for Dash
+    // legacy records). Both the revocation and the `__session` cookie
+    // domain below belong to THAT authority - the BFF's own host name is a
+    // different name (`bff.{app}.{env}`) and naming it cleared a cookie
+    // that never existed.
+    let mut auth_issuer = state
+        .config
+        .sentin8_auth_base_url
+        .trim_end_matches('/')
+        .to_string();
     let session_credential = crate::session::extract_session_id(&headers);
     if let Some(session_id) = session_credential {
-        // Get the session to find the refresh token.
+        // Get the session to find the refresh token + minting authority.
         if let Ok(Some(sess)) = state.store.get(&session_id).await {
-            // Revoke the refresh token at Auth.
+            auth_issuer = crate::sessions::session_issuer(&state, &sess);
+            // Revoke the refresh token at Auth. Two fields are load-bearing:
+            // `client_id` - the app-instance client is PUBLIC (auth method
+            // `none`), so its client_id IS its credential (without it Auth
+            // answers 401 and the revocation is a no-op); and the ISSUER -
+            // the token was minted by the tenant Auth the session recorded.
+            // Without the revocation the OP session behind the browser's
+            // `__session` cookie outlives the sign-out and the next
+            // /oauth/authorize silently re-issues a code from it - the user
+            // appears signed in again without a sign-in page.
             let key = session::derive_key(&state.config.encryption_key);
             if let Ok(rt) = sess.refresh_token(&key) {
-                if !rt.is_empty() {
-                    let _ = reqwest::Client::new()
-                        .post(format!(
-                            "{}/oauth/revoke",
-                            state.config.sentin8_auth_base_url
-                        ))
-                        .form(&[("token", &rt)])
-                        .send()
-                        .await;
-                }
+                crate::sessions::revoke_refresh_token(
+                    &reqwest::Client::new(),
+                    &auth_issuer,
+                    &crate::sessions::session_client_id(&state, &sess),
+                    &rt,
+                )
+                .await;
             }
         }
         // Destroy the session in Valkey.
@@ -2147,8 +2164,11 @@ pub async fn auth_sign_out(State(state): State<AppState>, headers: HeaderMap) ->
         .unwrap_or("");
     // BFF session cookie: app-instance domain (may be empty → exact-host).
     let session_domain = session::app_cookie_domain_for_host(host).unwrap_or_default();
-    // Auth __session cookie domain: registrable domain (strip one label).
-    let domain = session::cookie_domain_for_host(host, &state.config.sentin8_domain);
+    // Auth __session cookie domain: the AUTH ISSUER's registrable domain
+    // (Auth set the cookie from ITS host, e.g. `auth.demo.loon8.com` ->
+    // `.demo.loon8.com`). Deriving it from the BFF request host named the
+    // app's own domain, so the real `__session` was never cleared.
+    let domain = session::auth_cookie_domain_for_issuer(&auth_issuer, &state.config.sentin8_domain);
     let mut resp = (
         StatusCode::OK,
         Json(serde_json::json!({"status": "signed out"})),

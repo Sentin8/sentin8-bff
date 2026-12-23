@@ -280,7 +280,7 @@ stateDiagram-v2
 | Endpoint | Gate | Emits |
 |---|---|---|
 | `GET /auth/session` | session cookie | metadata + csrf token only - never tokens. |
-| `POST /auth/sign-out` | session cookie | refresh revoked at `/oauth/revoke`; session destroyed; both cookies cleared. |
+| `POST /auth/sign-out` | session cookie | refresh revoked at the SESSION'S ISSUER (`/oauth/revoke`, carrying `client_id` - an app-instance client is public, so its client_id is its credential); that revoke ends the OP session behind `__session`. Session destroyed; both cookies cleared - `bff-session` on the app-instance domain, `__session` on the ISSUER's registrable domain. |
 | `POST /auth/refresh` | session cookie | token/scope/expiry updated in place. |
 | `POST /bff/action/{action}` | session + Shield `evaluate_full` + `service_actions` registry lookup | registry-defined downstream call. |
 | `ANY /proxy/{service}/{*rest}` | session + D2 + CSRF (mutations) + delegation logic | upstream call; transparent refresh; Stat tagging. |

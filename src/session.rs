@@ -109,6 +109,30 @@ pub fn cookie_domain_for_host(host: &str, fallback: &str) -> String {
     labels[1..].join(".")
 }
 
+/// The hostname an issuer base URL names (`https://auth.demo.loon8.com`
+/// → `auth.demo.loon8.com`, a port is stripped).
+pub fn issuer_host(issuer: &str) -> &str {
+    let rest = issuer
+        .strip_prefix("https://")
+        .or_else(|| issuer.strip_prefix("http://"))
+        .unwrap_or(issuer);
+    let rest = rest.split('/').next().unwrap_or(rest);
+    rest.rsplit_once(':').map(|(h, _)| h).unwrap_or(rest)
+}
+
+/// Derive Auth's `__session` cookie domain from the AUTH ISSUER, which is
+/// the host that set the cookie.
+///
+/// Auth sets `__session` with `cookie_domain_for_host(<auth host>)`: for
+/// `auth.demo.loon8.com` that is `.demo.loon8.com`, for
+/// `auth.demo-staff.loon8.com` `.demo-staff.loon8.com`. The BFF's OWN host
+/// is a different name (`bff.{app}.{env}.{org}`), so deriving the clear
+/// domain from it named `.bank8-admin.demo.loon8.com` - a cookie that does
+/// not exist - and the real `__session` was never cleared.
+pub fn auth_cookie_domain_for_issuer(issuer: &str, fallback: &str) -> String {
+    cookie_domain_for_host(issuer_host(issuer), fallback)
+}
+
 /// Derive the BFF session cookie domain from the request hostname -
 /// scoped to the **app instance's domain**, never the platform root
 /// .
@@ -601,6 +625,54 @@ mod tests {
             );
         }
         h
+    }
+
+    #[test]
+    fn issuer_host_strips_scheme_port_and_path() {
+        assert_eq!(
+            issuer_host("https://auth.demo.loon8.com"),
+            "auth.demo.loon8.com"
+        );
+        assert_eq!(
+            issuer_host("https://auth.demo.loon8.com/"),
+            "auth.demo.loon8.com"
+        );
+        assert_eq!(
+            issuer_host("http://auth.demo.loon8.com:8443"),
+            "auth.demo.loon8.com"
+        );
+        assert_eq!(issuer_host("auth.demo.loon8.com"), "auth.demo.loon8.com");
+    }
+
+    #[test]
+    fn auth_cookie_domain_follows_the_issuer_not_the_bff_host() {
+        // Auth sets `__session` from ITS host. For a staff app it is
+        // `auth.demo-staff.loon8.com` -> `.demo-staff.loon8.com`; for a
+        // customer app `auth.demo.loon8.com` -> `.demo.loon8.com`. The BFF
+        // request host is a different name (`bff.{app}.{env}.{org}`) and
+        // deriving the clear domain from it named a cookie that does not
+        // exist, so the real `__session` was never cleared.
+        assert_eq!(
+            auth_cookie_domain_for_issuer("https://auth.demo.loon8.com", "local.sentin8.dev"),
+            "demo.loon8.com"
+        );
+        assert_eq!(
+            auth_cookie_domain_for_issuer("https://auth.demo-staff.loon8.com", "local.sentin8.dev"),
+            "demo-staff.loon8.com"
+        );
+        assert_eq!(
+            auth_cookie_domain_for_issuer(
+                "https://auth.ops.sys.local.sentin8.dev",
+                "local.sentin8.dev"
+            ),
+            "ops.sys.local.sentin8.dev"
+        );
+        // The BFF host derivation is unchanged: the BFF session cookie is
+        // scoped to the app instance's domain.
+        assert_eq!(
+            app_cookie_domain_for_host("bff.bank8-admin.demo.loon8.com").as_deref(),
+            Some("bank8-admin.demo.loon8.com")
+        );
     }
 
     #[test]

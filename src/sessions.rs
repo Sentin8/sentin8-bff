@@ -97,19 +97,71 @@ fn session_entry(sess: &Session, current_session_id: &str) -> Value {
 
 // ── Revocation ──────────────────────────────────────────────────────────
 
-/// Revoke one stored refresh token at Auth - the same best-effort
-/// `POST /oauth/revoke` (form `token`) sign-out uses. Best-effort by
-/// design: the destroyed store record already makes the cached tokens
-/// unusable, so a failed revoke call never blocks the record delete.
-async fn revoke_refresh_token(client: &reqwest::Client, auth_base_url: &str, refresh_token: &str) {
+/// The issuer that minted this session's tokens: the session's recorded
+/// issuer, or the configured platform Auth for legacy records.
+pub(crate) fn session_issuer(state: &AppState, sess: &Session) -> String {
+    if sess.issuer.is_empty() {
+        state
+            .config
+            .sentin8_auth_base_url
+            .trim_end_matches('/')
+            .to_string()
+    } else {
+        sess.issuer.trim_end_matches('/').to_string()
+    }
+}
+
+/// The OAuth client that minted this session's tokens: the session's
+/// recorded client, or the configured platform client for legacy records.
+pub(crate) fn session_client_id(state: &AppState, sess: &Session) -> String {
+    if sess.client_id.is_empty() {
+        state.config.oauth_client_id.clone()
+    } else {
+        sess.client_id.clone()
+    }
+}
+
+/// Revoke one stored refresh token at Auth (`RFC 7009`).
+///
+/// Two fields are load-bearing and were both missing:
+///
+/// - `client_id`: the app-instance client is a PUBLIC client
+///   (`token_endpoint_auth_method = none`), so `client_id` IS its
+///   credential - without it Auth answers `401 missing client_id` and the
+///   revocation silently does nothing;
+/// - the ISSUER: the token was minted by the tenant Auth recorded on the
+///   session, and a different authority would not verify it.
+///
+/// Best-effort by design: the destroyed store record already makes the
+/// cached tokens unusable, so a failed revoke call never blocks the record
+/// delete.
+pub(crate) async fn revoke_refresh_token(
+    client: &reqwest::Client,
+    auth_base_url: &str,
+    client_id: &str,
+    refresh_token: &str,
+) {
     if refresh_token.is_empty() {
         return;
     }
-    let _ = client
+    let resp = client
         .post(format!("{}/oauth/revoke", auth_base_url))
-        .form(&[("token", refresh_token)])
+        .form(&[("token", refresh_token), ("client_id", client_id)])
         .send()
         .await;
+    match resp {
+        Ok(r) if r.status().is_success() => {}
+        Ok(r) => tracing::warn!(
+            status = %r.status(),
+            auth = %auth_base_url,
+            "bff: refresh-token revocation answered non-2xx - the OP session may outlive this sign-out"
+        ),
+        Err(e) => tracing::warn!(
+            error = %e,
+            auth = %auth_base_url,
+            "bff: refresh-token revocation failed - the OP session may outlive this sign-out"
+        ),
+    }
 }
 
 /// Destroy a session record and revoke its stored refresh token the same
@@ -117,7 +169,13 @@ async fn revoke_refresh_token(client: &reqwest::Client, auth_base_url: &str, ref
 async fn revoke_session_record(state: &AppState, client: &reqwest::Client, sess: &Session) {
     let key = session::derive_key(&state.config.encryption_key);
     if let Ok(rt) = sess.refresh_token(&key) {
-        revoke_refresh_token(client, &state.config.sentin8_auth_base_url, &rt).await;
+        revoke_refresh_token(
+            client,
+            &session_issuer(state, sess),
+            &session_client_id(state, sess),
+            &rt,
+        )
+        .await;
     }
     let _ = state.store.destroy(&sess.session_id).await;
 }
