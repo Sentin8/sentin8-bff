@@ -231,6 +231,22 @@ pub async fn auth_login(
             (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
         })?;
 
+    // STAFF apps (an instance with its own dedicated auth_domain, e.g. the
+    // console and the teller terminal sharing auth.demo-staff.*) MUST show the
+    // sign-in page instead of silently reusing whichever staff session the
+    // browser already holds. Without this, signing in to the console and then
+    // opening the teller app re-authorizes the OPERATOR's session for the
+    // teller's client: the callback then refuses with "not a member of this
+    // app" and the teller can never sign in as the teller until they manually
+    // end the staff session. `prompt=login` (OIDC Core §3.1.2.1, Auth honours
+    // it on the authorize endpoint even alongside a PAR request_uri) forces
+    // the interactive step. Customer apps keep the silent SSO behaviour.
+    let authorize_url = if !auth_domain.is_empty() {
+        format!("{}&prompt=login", authorize_url)
+    } else {
+        authorize_url
+    };
+
     tracing::info!(%authorize_url, "bff: auth_login redirecting to auth authorize URL");
 
     Ok((
@@ -399,6 +415,13 @@ pub async fn auth_sign_up(
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
+    // Staff apps: same prompt=login rule as auth_login - never silently reuse
+    // an existing staff session for a different staff app.
+    let authorize_url = if auth_domain.is_empty() {
+        authorize_url
+    } else {
+        format!("{}&prompt=login", authorize_url)
+    };
     let sign_up_url = format!("{}&screen_hint=signup", authorize_url);
 
     Ok((
