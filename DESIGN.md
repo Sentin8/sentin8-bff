@@ -419,10 +419,15 @@ sequenceDiagram
 ## 5. Cross-Cutting Concerns
 
 - **Authentication**: the browser holds only the `bff-session` cookie
-  (`HttpOnly; Secure; SameSite=None`, domain scoped to the app instance by
+  (`HttpOnly; Secure; SameSite=Lax`, domain scoped to the app instance by
   stripping the leading `bff.`; ≥4 labels required, otherwise exact-host).
   The BFF verifies nothing from the client except the session - bearer
   verification of the stored tokens happens server-side when forwarded.
+- **Origin gate** (`src/origin.rs`): a BFF host serves one origin,
+  `https://{app_host}` derived from `bff.{app_host}`. CORS allows that
+  origin only; a cookie-carrying request with a foreign `Origin`, or a
+  state-changing cookie request with no `Origin`, is refused (403).
+  Bearer-authenticated native clients are not ambient and unaffected.
 - **Tenant resolution + RLS context**: TLS-injected `X-Sentin8-*` headers
   first (hostname fallback only behind `SENTIN8_BFF_HOSTNAME_FALLBACK`);
   `org_id` is never accepted from clients - it is derived from `env_id` in
@@ -549,9 +554,9 @@ graph LR
    domain (never the platform root), preventing cross-app replay;
    non-conforming hosts get an exact-host cookie.
 8. **No `unsafe` code.** Encryption is AES-256-GCM via the shared crypto
-   crate; key material comes from `SENTIN8_BFF_ENCRYPTION_KEY` (the
-   built-in development default is rejected operationally - production
-   must set a real key; the KeyRing rotation module exists for re-wraps).
+   crate; key material comes from `SENTIN8_BFF_ENCRYPTION_KEY` - the service
+   refuses to start when it is unset, shorter than 32 bytes, or the retired
+   placeholder. The KeyRing rotation module exists for re-wraps.
 9. **Multi-session revocation keeps the current session.**
    `DELETE /v1/auth/sessions` and `/sessions/{id}` destroy only records
    whose `user_id` equals the caller's (`user_id` ownership predicate,

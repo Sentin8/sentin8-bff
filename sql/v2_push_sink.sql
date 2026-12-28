@@ -64,7 +64,7 @@ CREATE POLICY bff_post_outbox_dml ON bff.post_outbox
 -- rows; the bridger sets per-env context and drains under it.
 CREATE OR REPLACE FUNCTION bff.bff_post_outbox_unpushed_envs()
     RETURNS TABLE (env_id UUID)
-LANGUAGE plpgsql SECURITY DEFINER AS $fn$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = bff, public, pg_temp AS $fn$
 BEGIN
     RETURN QUERY SELECT DISTINCT o.env_id FROM post_outbox o WHERE o.pushed = false;
 END;

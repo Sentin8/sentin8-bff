@@ -54,7 +54,7 @@ const PKCE_COOKIE_TTL_SECS: u64 = 1200;
 fn pkce_cookie_header(pkce_domain: &str, verifier: &str) -> String {
     format!(
         "bff-pkce={verifier}; Path=/; Domain=.{pkce_domain}; HttpOnly; Secure; \
-         SameSite=None; Max-Age={PKCE_COOKIE_TTL_SECS}"
+         SameSite=Lax; Max-Age={PKCE_COOKIE_TTL_SECS}"
     )
 }
 
@@ -1417,10 +1417,10 @@ pub async fn auth_callback(
     // app-instance pattern omit the Domain attribute (exact-host cookie).
     let cookie_domain = session::app_cookie_domain_for_host(hostname).unwrap_or_default();
     let pkce_clear = if cookie_domain.is_empty() {
-        "bff-pkce=; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=0".to_string()
+        "bff-pkce=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0".to_string()
     } else {
         format!(
-            "bff-pkce=; Path=/; Domain=.{cookie_domain}; HttpOnly; Secure; SameSite=None; Max-Age=0"
+            "bff-pkce=; Path=/; Domain=.{cookie_domain}; HttpOnly; Secure; SameSite=Lax; Max-Age=0"
         )
     };
     // ── Native handoff branch (WS1) ──────────────────────────────────────
@@ -1743,7 +1743,7 @@ async fn native_handoff_response(
 
     // Clear the PKCE cookie so a failed exchange cannot leave a stale verifier
     // behind. Deliberately NO session cookie on this path.
-    let pkce_clear = "bff-pkce=; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=0";
+    let pkce_clear = "bff-pkce=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0";
 
     // The custom URI scheme of the native app THIS INSTANCE serves: declared
     // on the app's listing and stored on the instance (`native_app_scheme`),
@@ -2531,7 +2531,7 @@ mod pkce_cookie_tests {
         assert!(header.contains("Domain=.app.demo.loon8.com;"), "{header}");
         assert!(header.contains("HttpOnly;"), "{header}");
         assert!(header.contains("Secure;"), "{header}");
-        assert!(header.contains("SameSite=None;"), "{header}");
+        assert!(header.contains("SameSite=Lax;"), "{header}");
         assert!(
             header.contains(&format!("Max-Age={PKCE_COOKIE_TTL_SECS}")),
             "{header}"

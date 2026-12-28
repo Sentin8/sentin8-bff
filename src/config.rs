@@ -71,8 +71,23 @@ impl Bff8Config {
                 .ok()
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or_else(sentin8::config::service_valkey_url),
-            encryption_key: env::var("SENTIN8_BFF_ENCRYPTION_KEY")
-                .unwrap_or_else(|_| "change-me-32-bytes-of-random-key-material".into()),
+            // DESIGN.md §5: no placeholder key - refuse to start when the
+            // session-encryption key is missing, short, or the retired
+            // placeholder. Tokens are encrypted at rest with this key.
+            encryption_key: {
+                let key = env::var("SENTIN8_BFF_ENCRYPTION_KEY").unwrap_or_default();
+                let trimmed = key.trim();
+                if trimmed.is_empty()
+                    || trimmed.len() < 32
+                    || trimmed == "change-me-32-bytes-of-random-key-material"
+                {
+                    panic!(
+                        "SENTIN8_BFF_ENCRYPTION_KEY must be set to at least 32 bytes of \
+                         random key material (not the retired placeholder) - refusing to start"
+                    );
+                }
+                key
+            },
             // Retained OLD passphrases (comma-separated) - decrypt-only
             // (bff DESIGN §6.2 KeyRing). New writes always use
             // `encryption_key`; a background re-wrap migrates old blobs.

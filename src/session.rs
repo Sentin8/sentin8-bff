@@ -325,9 +325,15 @@ impl Session {
         } else {
             format!("; Domain=.{domain}")
         };
+        // SameSite=Lax: the app origin and its bff. host are same-site; the
+        // OAuth callback is a top-level navigation. Lax keeps the cookie off
+        // cross-site requests (DESIGN.md §5).
         format!(
-            "{}={}; Path=/{}; HttpOnly; Secure; SameSite=None; Max-Age={}",
-            SESSION_COOKIE, self.session_id, domain_attr, 86400,
+            "{}={}; Path={}; HttpOnly; Secure; SameSite=Lax; Max-Age={}",
+            SESSION_COOKIE,
+            self.session_id,
+            domain_attr,
+            86400,
         )
     }
 
@@ -341,7 +347,7 @@ impl Session {
             format!("; Domain=.{domain}")
         };
         format!(
-            "{}=; Path=/{}; HttpOnly; Secure; SameSite=None; Max-Age=0",
+            "{}=; Path=/{}; HttpOnly; Secure; SameSite=Lax; Max-Age=0",
             SESSION_COOKIE, domain_attr
         )
     }

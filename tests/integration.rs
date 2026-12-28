@@ -56,7 +56,7 @@ fn session_cookie_set_roundtrip() {
     let cookie = s.cookie("example.local");
     assert!(cookie.contains("bff-session="));
     assert!(cookie.contains("HttpOnly"));
-    assert!(cookie.contains("SameSite=None"));
+    assert!(cookie.contains("SameSite=Lax"));
     assert!(cookie.contains("Domain=.example.local"));
 }
 

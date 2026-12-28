@@ -226,6 +226,10 @@ pub async fn serve(
             counter,
             sentin8::middleware::traffic_counter_layer,
         ))
+        // Origin gate (DESIGN.md §5): refuses cookie-authenticated requests
+        // whose Origin is not the host's own app origin. Runs after the TLS
+        // context middleware has injected X-Sentin8-Hostname.
+        .layer(axum::middleware::from_fn(crate::origin::origin_gate))
         // Correlation / tenant context / per-request logging
         .layer(axum::middleware::from_fn(
             sentin8::middleware::sentin8_tls_context,
@@ -243,13 +247,15 @@ pub async fn serve(
             sentin8::middleware::correlation_id,
         ))
         // CORS: with credentials: include, Access-Control-Allow-Origin: *
-        // and Access-Control-Allow-Headers: * are NOT valid. We must
-        // explicitly allow the origin, methods, and list all custom headers.
-        // In development, we reflect the request origin (any subdomain
-        // of local.sentin8.dev) and allow all custom headers.
+        // and Access-Control-Allow-Headers: * are NOT valid. The allowed
+        // origin is the request's own app origin (`https://{app_host}` for
+        // `bff.{app_host}`), derived from the TLS-injected hostname -
+        // never a reflected or wildcard origin (DESIGN.md §5).
         .layer({
             CorsLayer::new()
-                .allow_origin(tower_http::cors::AllowOrigin::mirror_request())
+                .allow_origin(tower_http::cors::AllowOrigin::predicate(
+                    |origin, parts| crate::origin::cors_origin_allowed(origin, parts),
+                ))
                 .allow_methods([
                     axum::http::Method::GET,
                     axum::http::Method::POST,
