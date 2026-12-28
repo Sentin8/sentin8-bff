@@ -328,8 +328,13 @@ impl Session {
         // SameSite=Lax: the app origin and its bff. host are same-site; the
         // OAuth callback is a top-level navigation. Lax keeps the cookie off
         // cross-site requests (DESIGN.md §5).
+        //
+        // `Path=/` is the whole host, never a directory: `domain_attr` is
+        // either empty or `; Domain=.{domain}`, so the path must stay `/` or
+        // the browser defaults it to the callback's `/auth` and the cookie
+        // never reaches `/proxy/*` (DESIGN.md §5).
         format!(
-            "{}={}; Path={}; HttpOnly; Secure; SameSite=Lax; Max-Age={}",
+            "{}={}; Path=/{}; HttpOnly; Secure; SameSite=Lax; Max-Age={}",
             SESSION_COOKIE,
             self.session_id,
             domain_attr,
@@ -748,6 +753,29 @@ mod tests {
             extract_cookie(&h, LEGACY_SESSION_COOKIE).as_deref(),
             Some("legacy-1")
         );
+    }
+
+    #[test]
+    fn session_cookie_scopes_to_root_path() {
+        // A cookie with an empty `Path=` (the shape a `Path={}` format emits
+        // when the domain attribute is empty or `; Domain=...`) is scoped by
+        // the browser to the callback's `/auth` directory, so `/proxy/*`
+        // requests arrive without it and the BFF answers 401. The path is
+        // always `/`, with the domain optional.
+        let session = Session::new("u1".into(), "o1".into(), "e1".into());
+        let exact = session.cookie("");
+        assert!(exact.contains("Path=/;"), "{exact}");
+        assert!(!exact.contains("Path=;"), "{exact}");
+        assert!(!exact.contains("Domain="), "{exact}");
+
+        let scoped = session.cookie("dash.ops.sys.example.dev");
+        assert!(scoped.contains("Path=/; Domain=.dash.ops.sys.example.dev;"), "{scoped}");
+        assert!(!scoped.contains("Path=/; Domain=.;"), "{scoped}");
+
+        let cleared = Session::clear_cookie("dash.ops.sys.example.dev");
+        assert!(cleared.contains("Path=/;"), "{cleared}");
+        assert!(cleared.contains("Domain=.dash.ops.sys.example.dev;"), "{cleared}");
+        assert!(!cleared.contains("Path=;"), "{cleared}");
     }
 
     #[test]

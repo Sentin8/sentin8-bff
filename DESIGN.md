@@ -552,7 +552,12 @@ graph LR
    from `env_id` under a context-first transaction.
 7. **Cookie scoping.** The session cookie domain is the app instance's
    domain (never the platform root), preventing cross-app replay;
-   non-conforming hosts get an exact-host cookie.
+   non-conforming hosts get an exact-host cookie. The cookie **path is
+   always `/`**: an empty `Path=` (which a `Path={domain_attr}` format
+   emits when the domain attribute is empty or `; Domain=...`) scopes
+   the cookie to the callback's `/auth` directory instead of the host,
+   so `/auth/session` answers while `/proxy/*` arrives without it and
+   returns 401. Domain is the only scoped attribute; path never narrows.
 8. **No `unsafe` code.** Encryption is AES-256-GCM via the shared crypto
    crate; key material comes from `SENTIN8_BFF_ENCRYPTION_KEY` - the service
    refuses to start when it is unset, shorter than 32 bytes, or the retired
