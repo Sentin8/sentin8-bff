@@ -3,13 +3,13 @@
 // SPDX-FileCopyrightText: Copyright Contributors to the Sentin8:BFF
 // SPDX-License-Identifier: Apache-2.0
 
-//! Push subscription sink (BFF-5, bff DESIGN §10): a third subscription
+//! Push subscription sink (bff DESIGN §10): a third subscription
 //! transport alongside SSE. A client registers a device token with
 //! `POST /subscribe/push` (session-bound); the bridge task forwards every
 //! subscription event for that session to Sentin8:Post's `POST /v1/send`
 //! (M2M `bff-post`, scope `sentin8:post:write`) as a `push`-channel
 //! message - Post's gateway adapter delivers it (stub today, real FCM/
-//! APNs adapters drop in behind the same contract, POST-4).
+//! APNs adapters drop in behind the same contract).
 //!
 //! Delivery rides the DBX pattern: the bridge enqueues into BFF's LOCAL
 //! `post_outbox` and the `bff-post` pusher drains it (no direct
@@ -282,7 +282,7 @@ pub fn pool_handle() -> Option<PgPool> {
 }
 
 /// Enqueue a subscription event for a session's push registration
-/// (BFF-5). Best-effort: no registration → Ok(false); DB error → Err
+///. Best-effort: no registration → Ok(false); DB error → Err
 /// (logged by the caller, the SSE stream is unaffected). The event's
 /// `type` field becomes the subject; the payload rides `metadata`.
 pub async fn enqueue_for_session(

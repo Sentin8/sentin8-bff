@@ -183,14 +183,13 @@ graph TD
   regional issuer topology) and adds stickiness when multi-region lands.
 - Per-request token minting uses the token-exchange pattern Auth already
   supports (actor tokens): mint an actor token per high-security request.
-- A mobile push subscription bridge is live (BFF-5): a third subscription
+- A mobile push subscription bridge is live a third subscription
   sink alongside SSE. `POST /subscribe/push` registers a session-bound
   device token (DELETE removes it); the SSE fan-out (`push_event`) taps
   registered sessions and enqueues into BFF's local `post_outbox`, which
   the `bff-post` pusher relays to Post's send API (`sentin8:post:write`,
   DBX - no direct post.inbox writes). Post's `push` gateway delivers
-  (stub today; real FCM/APNs adapters drop in behind the same contract,
-  POST-4).
+  (stub today; real FCM/APNs adapters drop in behind the same contract).
 - Large uploads route through the Storage presigned-PUT pattern (the BFF mints
   the presigned URL).
 

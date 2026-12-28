@@ -39,7 +39,7 @@ const M2M_GRANTS: &[M2mGrant] = &[
         workload: "bff-delegator",
         scopes: DELEGATOR_SCOPES,
     },
-    // BFF-5: the push bridge drains BFF's local post_outbox to Post's
+    // the push bridge drains BFF's local post_outbox to Post's
     // send API with this M2M client (DBX - no direct post.inbox writes).
     M2mGrant {
         workload: "bff-post",
@@ -150,7 +150,7 @@ pub fn print(section: Option<String>) -> anyhow::Result<()> {
         consent_flows: &[],
         admin_ui: None,
         sql_migrations: vec![
-            // BFF's own schema (dcr_clients + the BFF-5 push sink) rides
+            // BFF's own schema (dcr_clients + the push sink) rides
             // the tracked migration path - the registration is the ONLY
             // apply surface (no sql_dirs fallback ships).
             SqlMigration {

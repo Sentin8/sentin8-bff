@@ -970,9 +970,8 @@ async fn check_app_group_membership(
     user_id: &str,
 ) -> Result<(), String> {
     // Group name mirrors app setup_instance: sentin8:app:{instance_id}
-    // ( - the name embeds the instance UUID; the display-name-derived
-    // snake_case form is retired - its three implementations had drifted,
-    // AUTH-3).
+    // - the name embeds the instance UUID; the display-name-derived
+    // snake_case form is retired - its three implementations had drifted.
     if inst.application_id.is_empty() {
         return Ok(()); // nothing to gate on (should not happen)
     }

@@ -152,7 +152,7 @@ pub async fn subscribe_close(
     Ok(StatusCode::NO_CONTENT)
 }
 
-// ── Push subscription sink (BFF-5) ─────────────────────────────────────
+// ── Push subscription sink ─────────────────────────────────────
 
 /// Request body of `POST /subscribe/push`.
 #[derive(Debug, Deserialize)]
@@ -170,7 +170,7 @@ pub struct PushRegisterResponse {
 }
 
 /// `POST /subscribe/push` - register a device token for the session
-/// (BFF-5). Subscription events for this session are bridged to Post's
+///. Subscription events for this session are bridged to Post's
 /// push gateway through the local post_outbox + bff-post pusher.
 pub async fn subscribe_push_register(
     State(state): State<AppState>,

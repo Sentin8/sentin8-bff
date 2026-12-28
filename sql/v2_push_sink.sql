@@ -3,11 +3,11 @@
 -- SPDX-FileCopyrightText: Copyright Contributors to the Sentin8:BFF
 -- SPDX-License-Identifier: Apache-2.0
 
--- ── BFF-5: push subscription sink (device tokens + local post outbox) ───
+-- ── push subscription sink (device tokens + local post outbox) ───
 -- push_tokens: a session-bound device token registry - one token per
 -- session; re-registering replaces it. The push bridge resolves the
 -- token per subscription event and forwards delivery to Post.
--- post_outbox: BFF's LOCAL post queue (DBX-POST-3) - the bridge drains
+-- post_outbox: BFF's LOCAL post queue - the bridge drains
 -- it to Post POST /v1/send (M2M bff-post, scope sentin8:post:write).
 -- No direct post.inbox writes; no cross-schema INSERT grant.
 

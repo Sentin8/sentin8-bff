@@ -328,7 +328,7 @@ pub async fn push_event(session_id: &str, event: serde_json::Value) {
         let _ = state.tx.send(event.clone());
     }
     drop(map);
-    // Push sink (BFF-5): a session with a registered device token ALSO
+    // Push sink a session with a registered device token ALSO
     // receives the event through Post's push gateway - the bridge enqueues
     // into BFF's local `post_outbox` and the bff-post pusher relays it.
     // Best-effort: a push enqueue failure never affects the SSE stream.

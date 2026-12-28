@@ -91,7 +91,7 @@ pub async fn serve(
         store.clone(),
     );
 
-    // Push subscription sink (BFF-5): the bff-post pusher drains BFF's local
+    // Push subscription sink the bff-post pusher drains BFF's local
     // `post_outbox` to Post's send API (M2M, `sentin8:post:write`) - no
     // direct post.inbox writes. Identity + token source resolve lazily on
     // the first pass (a boot-time DCR failure only delays the drain; rows
@@ -198,7 +198,7 @@ pub async fn serve(
                 .post(subscribe::subscribe_change)
                 .delete(subscribe::subscribe_close),
         )
-        // Push subscription sink (BFF-5): session-bound device-token registry -
+        // Push subscription sink session-bound device-token registry -
         // subscription events bridge to Post's push gateway via the local
         // post_outbox + bff-post pusher.
         .route(

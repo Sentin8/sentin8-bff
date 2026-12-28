@@ -60,7 +60,7 @@ async fn main() -> anyhow::Result<()> {
 
     // Install the platform PQ crypto provider before any TLS traffic: the
     // assembly merges the PQ verification algorithms AND the ML-DSA key
-    // provider (PQCLIENT-1) - the raw graviola install cannot load the
+    // provider - the raw graviola install cannot load the
     // exclusive family's workload keys (glide's valkey mTLS would fail
     // "unhandled pkcs8 format").
     sentin8::tls::crypto::install_platform_provider();

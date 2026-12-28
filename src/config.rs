@@ -112,7 +112,7 @@ impl Bff8Config {
                 .unwrap_or_default()
                 .trim()
                 .to_string(),
-            // DBX-CLI-6: BFF connects with its own NOBYPASSRLS role when the
+            // BFF connects with its own NOBYPASSRLS role when the
             // per-service DSN is present (search_path = bff, sys, public - it
             // resolves env→org from sys.environments); falls back to the
             // shared DATABASE_URL for pre-DBX harnesses.
