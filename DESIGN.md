@@ -525,6 +525,13 @@ graph LR
 - **Hot caches**: scope whitelist (5-min TTL), delegated tokens (TTL =
   token expiry), JWKS/discovery inside the shared Auth SDK (5-min).
 
+### 7a. Clearing Auth's session cookie mirrors its attributes
+
+`clear_sentin8_auth_cookie` emits `__session=; Path=/; Domain=.{domain};
+HttpOnly; Secure; SameSite=Lax; Max-Age=0` - the exact attribute set Auth
+issues `__session` with (§3.22.1 / hardening §3.23.9), so every browser
+overwrites the cookie on sign-out.
+
 ## 8. Invariants, Insecure-Defaults Rejected, Unsafe Rationale
 
 1. **Tokens never reach the browser.** Sessions store encrypted token

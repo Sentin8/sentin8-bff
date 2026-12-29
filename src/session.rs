@@ -386,9 +386,15 @@ impl Session {
     /// Build a cookie header that clears Auth's `__session` cookie (set by
     /// Auth on the registrable domain). BFF emits this on sign-out so apps
     /// can route sign-out through BFF only.
+    ///
+    /// The clearing cookie mirrors the attributes of the cookie it replaces
+    /// (hardening §3.23.9): Auth issues `__session` as
+    /// `HttpOnly; Secure; SameSite=Lax` (§3.22.1), so the clear carries
+    /// `SameSite=Lax` too - a `SameSite=None` clear would not match every
+    /// browser's overwrite rules and could leave the session cookie in place.
     pub fn clear_sentin8_auth_cookie(domain: &str) -> String {
         format!(
-            "{}=; Path=/; Domain=.{domain}; HttpOnly; Secure; SameSite=None; Max-Age=0",
+            "{}=; Path=/; Domain=.{domain}; HttpOnly; Secure; SameSite=Lax; Max-Age=0",
             SENTIN8_AUTH_SESSION_COOKIE,
         )
     }
