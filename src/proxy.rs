@@ -677,21 +677,37 @@ async fn refresh_session_token(state: &ProxyState, sess: &session::Session) {
 // Note: TokenExchangeResponse is no longer needed - the Auth SDK's
 // `exchange_token` returns `TokenResponse` which has the same fields.
 
+/// Whether the session token must be exchanged for a delegated token
+/// (`DESIGN.md` §8 invariant 14).
+///
+/// Only an `access` token whose `env_id` claim differs from the request's
+/// `target_env_id` needs delegation. A call that names no tenant, a token
+/// already minted for the target env, a delegated token (its env IS the
+/// target), a workload token, and a system-env target all attach as-is.
+fn needs_delegation(token_tp: &str, token_env: &str, target_env_id: &str) -> bool {
+    token_tp == "access"
+        && !target_env_id.is_empty()
+        && token_env != target_env_id
+        && target_env_id != sentin8::config::SYSTEM_ENV_ID.to_string()
+}
+
 /// Resolve the effective access token to attach to the upstream request.
 ///
-///+ - Delegation Gateway model. If the session's access token
+/// Delegation Gateway model: when the session's `access` token was minted
+/// for a different env than the request targets, BFF requests a cert-bound
+/// delegated token from Auth's `POST /delegate/access-token`. The delegated
+/// token is cached in Valkey per `(sessionId, envId, audience)` with TTL =
+/// token expiry. The Gateway's `may_act` membership check is the authority:
+/// a caller without org/env membership in the target env gets 403.
 ///
-/// is a platform-admin token and the request targets a specific env, BFF
-/// requests a cert-bound delegated token from Auth's
-/// `POST /delegate/access-token`. The delegated token is cached in Valkey
-/// per `(sessionId, envId, audience)` with TTL = token expiry.
-///
-/// If no target headers are present or the token is an env-scoped user token (app BFF
-/// end-users), attach the original token as-is (no delegation needed).
+/// If no target env is present, or the token already carries it (a
+/// delegated token, an env-scoped app-BFF end-user token, or the system
+/// env), attach the original token as-is.
 ///
 /// **Failure policy:** 403 (deny) → fail the request. Transient errors → fail
 /// (no platform-admin fallback - cert-bound tokens cannot be forged, and a
-/// platform-admin token lacks target env claims and would bypass RLS).
+/// token minted for another env lacks the target env claim and would bypass
+/// RLS).
 async fn resolve_effective_token(
     state: &ProxyState,
     sess: &session::Session,
@@ -775,21 +791,17 @@ async fn resolve_effective_token(
         token
     };
 
-    // Check if this is a platform-admin access token that should be delegated.
-    // Only `access` tokens with `sentin8:sys:admin` scope need delegation - these are
-    // platform operator tokens. Regular env-scoped user tokens and already-
-    // delegated tokens pass through as-is.
+    // A cross-env call needs a delegated token (DESIGN.md §8 invariant 14):
+    // an `access` token minted for one env must be exchanged for one minted
+    // for the target env, because downstream services key the tenant on the
+    // token's `env_id` claim and `authorize_target_env` refuses a plain user
+    // token from another env. This is NOT reserved for platform admins -
+    // after the operator-only scope boundary (auth §3.23.1) a tenant
+    // operator's session token is system-env bound and carries no
+    // `sentin8:sys:admin`, so forwarding it unchanged made every tenant-env
+    // call answer 403. The Gateway's `may_act` membership check decides.
     let claims = sentin8_auth_sdk::decode_claims_unverified(&token);
     let token_tp = claims.as_ref().map(|c| c.token_tp.as_str()).unwrap_or("");
-    let is_platform_admin = claims
-        .as_ref()
-        .map(|c| c.has_scope("sentin8:sys:admin"))
-        .unwrap_or(false);
-    if token_tp != "access" || !is_platform_admin {
-        // Not a platform-admin access token - attach as-is (app BFF end-users
-        // have env-scoped tokens; delegated tokens already carry the target env).
-        return Ok(Some(token));
-    }
 
     // Read target env from BFF-internal input headers or query params.
     let query = req_uri.query().unwrap_or("");
@@ -811,14 +823,15 @@ async fn resolve_effective_token(
         .or_else(|| parse_query("target_env_id"))
         .unwrap_or_default();
 
-    if target_env_id.is_empty() {
-        // No target env - attach as-is (platform admin calls without env targeting).
-        return Ok(Some(token));
-    }
-
-    // Skip delegation for the system env. A platform-admin access token
-    // already authorizes the system env (bootstrap path for new sentin8ors).
-    if target_env_id == sentin8::config::SYSTEM_ENV_ID.to_string() {
+    let token_env = claims
+        .as_ref()
+        .and_then(|c| c.env_id.as_deref())
+        .unwrap_or("");
+    if !needs_delegation(token_tp, token_env, &target_env_id) {
+        // Same env, no target, non-access token, or the system env - the
+        // token already authorizes this call (app BFF end-users hold
+        // env-scoped tokens; a platform-admin access token authorizes the
+        // system env).
         return Ok(Some(token));
     }
 
@@ -1054,8 +1067,43 @@ async fn set_cached_delegated_token(
 
 #[cfg(test)]
 mod refresh_authority_tests {
-    use super::{session_refresh_client, session_refresh_issuer};
+    use super::{needs_delegation, session_refresh_client, session_refresh_issuer};
     use crate::session::Session;
+
+    const SYS_ENV: &str = "00000000-0000-0000-0000-000000000002";
+    const TENANT_ENV: &str = "23bba742-3349-41b3-95eb-b8ba02c9d860";
+
+    /// A cross-env call by a tenant operator (no `sentin8:sys:admin` after
+    /// the operator-only scope boundary) must delegate: its session token is
+    /// system-env bound and the upstream service keys the tenant on the
+    /// token's `env_id` claim.
+    #[test]
+    fn cross_env_access_token_delegates() {
+        assert!(needs_delegation("access", SYS_ENV, TENANT_ENV));
+    }
+
+    /// A token already minted for the target env needs no exchange.
+    #[test]
+    fn same_env_token_attaches_as_is() {
+        assert!(!needs_delegation("access", TENANT_ENV, TENANT_ENV));
+        assert!(!needs_delegation("access", SYS_ENV, SYS_ENV));
+    }
+
+    /// A delegated token already carries the target env; a workload token is
+    /// not a user session; a call naming no tenant delegates nothing.
+    #[test]
+    fn non_access_and_tenantless_calls_attach_as_is() {
+        assert!(!needs_delegation("delegated", SYS_ENV, TENANT_ENV));
+        assert!(!needs_delegation("m2m", SYS_ENV, TENANT_ENV));
+        assert!(!needs_delegation("access", SYS_ENV, ""));
+    }
+
+    /// A system-env target is never delegated - the platform path.
+    #[test]
+    fn system_env_target_never_delegates() {
+        assert!(!needs_delegation("access", TENANT_ENV, SYS_ENV));
+        assert!(!needs_delegation("access", "", SYS_ENV));
+    }
 
     /// A tenant session must refresh against the authority and client that
     /// minted it.

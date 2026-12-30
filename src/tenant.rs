@@ -293,12 +293,17 @@ pub async fn resolve_org_id_from_env_id(pool: &sqlx::PgPool, env_id: &str) -> Op
 /// Falls back to the legacy dash form (`sentin8-{service}`) when the
 /// registry is unreachable (dev bootstrapping).
 pub async fn resolve_service_identity(pool: &sqlx::PgPool, service: &str) -> String {
-    // Already canonical / contains the full form - normalize only.
-    if service.contains(':') {
-        return sentin8::config::canonical_service_type(service);
+    // A dash-form segment IS a canonical identity in legacy form
+    // (`sentin8-secrets` → `sentin8:secrets`, `bank8-ledger` → `bank8:ledger`).
+    // Canonicalise FIRST so the platform-convention prefix below can never
+    // double it (`sentin8:sentin8:secrets`, which matched no scope namespace
+    // and produced an EMPTY delegated scope).
+    let (canonical, platform) = proxy_service_candidates(service);
+    if canonical.contains(':') {
+        return canonical;
     }
-    // Platform convention first: bare name = sentin8 service.
-    let platform = format!("sentin8:{service}");
+    // Bare name: the platform convention (`sentin8:{service}`) OR a vertical
+    // service registered under the bare name (`{vertical}:{service}`).
     let known: Option<String> = sqlx::query_scalar(
         r#"SELECT service_type FROM sys.vertical_services
            WHERE service_type = $1 OR service_type = $2
@@ -306,7 +311,7 @@ pub async fn resolve_service_identity(pool: &sqlx::PgPool, service: &str) -> Str
            LIMIT 1"#,
     )
     .bind(&platform)
-    .bind(service)
+    .bind(&canonical)
     .fetch_optional(pool)
     .await
     .ok()
@@ -321,6 +326,19 @@ pub async fn resolve_service_identity(pool: &sqlx::PgPool, service: &str) -> Str
             platform
         }
     }
+}
+
+/// The identity candidates for a `/proxy/{service}/...` path segment: the
+/// canonical form of the segment and the platform-convention identity.
+///
+/// `canonical_service_type` maps a legacy dash segment to its colon identity
+/// (`sentin8-secrets` → `sentin8:secrets`), so a segment carrying the
+/// platform prefix resolves to THAT identity instead of a doubled
+/// `sentin8:sentin8-secrets`.
+fn proxy_service_candidates(service: &str) -> (String, String) {
+    let canonical = sentin8::config::canonical_service_type(service);
+    let platform = format!("sentin8:{canonical}");
+    (canonical, platform)
 }
 
 /// In-memory cache for tenant domain resolution.
@@ -579,5 +597,20 @@ mod tests {
         headers.insert("x-test", id.to_string().parse().unwrap());
         let name = axum::http::HeaderName::from_static("x-test");
         assert_eq!(header_uuid(&headers, &name), Some(id));
+    }
+
+    /// A legacy dash-form platform segment resolves to ITS colon identity,
+    /// never a doubled `sentin8:sentin8-secrets`.
+    #[test]
+    fn proxy_segment_dash_platform_form_is_not_doubled() {
+        assert_eq!(proxy_service_candidates("sentin8-secrets").0, "sentin8:secrets");
+        assert_eq!(proxy_service_candidates("bank8-ledger").0, "bank8:ledger");
+    }
+
+    /// A bare name keeps the platform convention candidate and resolves
+    /// through the registry (or falls back to `sentin8:{name}`).
+    #[test]
+    fn proxy_segment_bare_name_uses_platform_convention() {
+        assert_eq!(proxy_service_candidates("secrets"), ("secrets".into(), "sentin8:secrets".into()));
     }
 }

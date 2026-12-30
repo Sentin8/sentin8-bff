@@ -146,7 +146,7 @@ sequenceDiagram
         A-->>P: new access token
         P->>V: put session (updated tokens)
     end
-    opt platform admin + x-bff-target-env-id
+    opt access token + x-bff-target-env-id names another env
         P->>A: RFC 8693 delegate (cert-bound M2M, downscoped)
         A-->>P: delegated token (cached in Valkey)
     end
@@ -587,6 +587,26 @@ overwrites the cookie on sign-out.
 12. **RLS on `bff.dcr_clients` is a current gap** (no ENABLE/FORCE policy in
     `init.sql`); access is single-role server-side only, and the platform's
     mandatory-RLS rule requires the policy to be added.
+13. **The proxy service segment resolves to one canonical identity.** The
+    `/proxy/{service}/...` segment is a client-supplied name: a bare platform
+    name (`secrets`), a vertical bare name (`ledger`), or the legacy dash form
+    (`sentin8-secrets`, `bank8-ledger`). The resolver canonicalises the
+    segment (`canonical_service_type`) BEFORE deriving identity candidates and
+    matches the registry on the canonical identity, so a dash-form platform
+    segment cannot double the prefix into `sentin8:sentin8:secrets` (which
+    matched no scope namespace and produced an EMPTY delegated scope).
+14. **Cross-env calls are delegated for every access token.** An `access`
+    token whose `env_id` claim differs from the request's `target_env_id`
+    (other than the system env) is exchanged for a cert-bound delegated
+    token minted for the target env (`act` = the session user, downscoped
+    to the target service). This is not reserved for platform admins: after
+    the operator-only scope boundary (auth §3.23.1) a tenant operator's
+    session token is system-env bound and no longer carries
+    `sentin8:sys:admin`, and the target service keys the tenant on the
+    token's env - so forwarding the system-env token unchanged makes every
+    tenant-env call answer 403. The Gateway's `may_act` membership check is
+    the authority: a user without org/env membership in the target env gets
+    403, never a fallback.
 
 ## 9. Testing Strategy
 
